@@ -128,37 +128,58 @@ class NetatmoCloud(OAuth):
         client_ok = False
         secret_ok = False
         oauthSettingsUpdate = {}
-        # Example for a boolean field
+        invalid_client_ids = {'', 'enter client_id', 'enter clientid', 'client_id', 'clientid'}
+        invalid_client_secrets = {'', 'enter client_secret', 'enter clientsecret', 'client_secret', 'clientsecret'}
 
-        client_id_val = userParams.get('clientID') or userParams.get('ClientID')
-        if client_id_val:
-            if client_id_val != 'enter client_id':
-                self.client_ID = client_id_val
-                oauthSettingsUpdate['client_id'] = client_id_val
+        client_id_val = userParams.get('clientID') if 'clientID' in userParams else userParams.get('ClientID')
+        if client_id_val is not None:
+            cleaned_id = str(client_id_val).strip()
+            if cleaned_id.lower() not in invalid_client_ids and not cleaned_id.lower().startswith('enter '):
+                self.client_ID = cleaned_id
+                oauthSettingsUpdate['client_id'] = cleaned_id
                 client_ok = True
+            else:
+                self.client_ID = None
         else:
             logging.warning('No clientID found')
-            self.customParameters['clientID'] = 'enter client_id'
+            self.customParameters['clientID'] = 'Enter clientID'
             self.client_ID = None
-            
-        client_secret_val = self.customParameters['clientSecret'] if 'clientSecret' in self.customParameters else (self.customParameters['ClientSecret'] if 'ClientSecret' in self.customParameters else None)
-        if client_secret_val:
-            if client_secret_val != 'enter client_secret':
-                self.client_SECRET = client_secret_val 
-                oauthSettingsUpdate['client_secret'] = client_secret_val
+
+        client_secret_val = (
+            userParams.get('clientSecret')
+            if 'clientSecret' in userParams
+            else userParams.get('ClientSecret')
+        )
+        if client_secret_val is None:
+            client_secret_val = (
+                self.customParameters['clientSecret']
+                if 'clientSecret' in self.customParameters
+                else (self.customParameters['ClientSecret'] if 'ClientSecret' in self.customParameters else None)
+            )
+        if client_secret_val is not None:
+            cleaned_secret = str(client_secret_val).strip()
+            if cleaned_secret.lower() not in invalid_client_secrets and not cleaned_secret.lower().startswith('enter '):
+                self.client_SECRET = cleaned_secret
+                oauthSettingsUpdate['client_secret'] = cleaned_secret
                 secret_ok = True
+            else:
+                self.client_SECRET = None
         else:
             logging.warning('No clientSecret found')
-            self.customParameters['clientSecret'] = 'enter client_secret'
+            self.customParameters['clientSecret'] = 'Enter clientSecret'
             self.client_SECRET = None
 
-        if not client_ok  or not secret_ok:
+        if not client_ok or not secret_ok:
+            self.handleCustomParamsDone = False
             self.poly.Notices['client'] = 'Please enter valid clientID and clientSecret - then restart'
 
-        if "TEMP_UNIT" in self.customParameters:
-            self.temp_unit = self.customParameters['TEMP_UNIT'][0].upper()
+        temp_unit_raw = str(self.customParameters['TEMP_UNIT'] if 'TEMP_UNIT' in self.customParameters else '').strip().upper()
+        if temp_unit_raw.startswith('F'):
+            self.temp_unit = 'F'
+        elif temp_unit_raw.startswith('C'):
+            self.temp_unit = 'C'
         else:
-            self.temp_unit = 0
+            self.temp_unit = 'C'
             self.customParameters['TEMP_UNIT'] = 'C'
 
         #if 'refresh_token' in self.customParameters:
@@ -173,7 +194,8 @@ class NetatmoCloud(OAuth):
         #logging.debug('Updated oAuth config: {}'.format(self.getOauthSettings()))
         if client_ok and secret_ok:
             self.handleCustomParamsDone = True
-            self.poly.Notices.clear()
+            if 'client' in self.poly.Notices:
+                self.poly.Notices.delete('client')
 
         #self.updateOauthConfig()
         #self.myParamBoolean = ('myParam' in self.customParametersand self.customParameters['myParam'].lower() == 'true')
@@ -197,7 +219,7 @@ class NetatmoCloud(OAuth):
             self.getAccessToken()
             return(True)
         except ValueError as err:
-            logging.warning('Access token is not yet available. Please authenticate.')
+            logging.debug('Access token is not yet available. Please authenticate.')
             #self.poly.Notices['auth'] = 'Please initiate authentication'
             return (False)
         

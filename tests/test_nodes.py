@@ -30,17 +30,23 @@ class TestNodesAndLifecycle(unittest.TestCase):
             return SAMPLE_HOMESTATUS
         return {"status": "ok"}
 
-    def test_dynamic_profile_loaded_only_after_configdone(self):
+    def test_dynamic_profile_and_nodes_loaded_only_after_configdone(self):
         with patch("time.sleep"):
             ctrl = NetatmoController(self.poly, "controller", "controller", "Netatmo Energy")
 
-        # Profile must not be loaded before PG3x finishes initialization (CONFIGDONE)
-        self.assertEqual(len(self.poly.json_profiles), 0)
-        self.assertEqual(ctrl.id, "CONTROLLER")
-        self.assertEqual(ctrl.drivers[0]["name"], "NodeServer State")
+            # Neither dynamic profile nor any node (including controller) may be added before CONFIGDONE
+            self.assertEqual(len(self.poly.json_profiles), 0)
+            self.assertEqual(self.poly.nodes(), [])
+            self.assertEqual(self.poly.lifecycle_events, [])
+            self.assertEqual(ctrl.id, "CONTROLLER")
+            self.assertEqual(ctrl.drivers[0]["name"], "NodeServer State")
+            self.assertFalse(ctrl._ensure_controller_node())
+            ctrl.addNodes()
+            self.assertEqual(self.poly.lifecycle_events, [])
 
-        # Trigger CONFIGDONE and verify dynamic JSON profile is published
-        ctrl.configDoneHandler()
+            # Trigger CONFIGDONE and verify dynamic JSON profile is published FIRST, then controller node is added
+            ctrl.configDoneHandler()
+
         self.assertTrue(ctrl.configDone)
         self.assertEqual(len(self.poly.json_profiles), 1)
         published_payload, options = self.poly.json_profiles[0]
@@ -48,6 +54,14 @@ class TestNodesAndLifecycle(unittest.TestCase):
         self.assertEqual(
             [nd["id"] for nd in published_payload["nodedefs"]],
             ["CONTROLLER", "ROOM", "VALVE"],
+        )
+        self.assertIsNotNone(self.poly.getNode("controller"))
+        self.assertEqual(
+            self.poly.lifecycle_events,
+            [
+                ("updateJsonProfile", ["CONTROLLER", "ROOM", "VALVE"]),
+                ("addNode", "controller"),
+            ],
         )
 
     def test_full_startup_node_discovery_driver_updates_and_db_cleanup(self):
@@ -60,6 +74,7 @@ class TestNodesAndLifecycle(unittest.TestCase):
                 "Main House": "1",  # string '1' as saved by PG3x UI
             })
             ctrl.myNetatmo.customNsHandler("nsdata", {})
+            self.assertEqual(self.poly.lifecycle_events, [])
             ctrl.configDoneHandler()
 
             with patch.object(ctrl.myNetatmo, "_callApi", side_effect=self._FakeApi):
@@ -69,14 +84,26 @@ class TestNodesAndLifecycle(unittest.TestCase):
                 self.assertIsNotNone(room_node)
                 self.assertIsInstance(room_node, udiNetatmoEnergyRoom)
                 self.assertEqual(room_node.id, "ROOM")
+                self.assertTrue(room_node.node_ready)
 
-                # Run room.start() to add child valve and update drivers
-                room_node.start()
                 valve_node = self.poly.getNode("090000000202")
                 self.assertIsNotNone(valve_node)
                 self.assertIsInstance(valve_node, udiNetatmoEnergyValve)
                 self.assertEqual(valve_node.id, "VALVE")
-                valve_node.start()
+                self.assertTrue(valve_node.node_ready)
+
+        # Verify strict lifecycle order: dynamic profile first, then controller, room, valve, then stale cleanup
+        self.assertEqual(
+            self.poly.lifecycle_events,
+            [
+                ("updateJsonProfile", ["CONTROLLER", "ROOM", "VALVE"]),
+                ("addNode", "controller"),
+                ("addNode", "room1112223334"),
+                ("addNode", "090000000202"),
+                ("delNode", "room9999999999"),
+                ("delNode", "090000009999"),
+            ],
+        )
 
         # Verify stale room and orphaned valve were both deleted
         self.assertIn("room9999999999", self.poly.deleted_nodes)
@@ -186,6 +213,38 @@ class TestNodesAndLifecycle(unittest.TestCase):
             self.assertEqual(valve_node.driver_values["GV0"]["value"], 99)
             self.assertEqual(valve_node.driver_values["GV1"]["value"], 99)
             self.assertEqual(valve_node.driver_values["GV2"]["value"], 99)
+
+    def test_start_callback_during_addnode_does_not_raise_missing_node_attr(self):
+        """Regression test for PG3x race where START fires during addNode before wait_for_node_done returns."""
+        orig_add_node = self.poly.addNode
+
+        def add_node_and_fire_start(node, conn_status=None, rename=False):
+            res = orig_add_node(node, conn_status=conn_status, rename=rename)
+            if node.address != "controller":
+                for event, callback, addr in list(self.poly.subscriptions):
+                    if event == self.poly.START and addr == node.address:
+                        callback()
+            return res
+
+        with patch("time.sleep"), patch.object(self.poly, "addNode", side_effect=add_node_and_fire_start):
+            ctrl = NetatmoController(self.poly, "controller", "controller", "Netatmo Energy")
+            ctrl.myNetatmo.customParamsHandler({
+                "clientID": "id123",
+                "clientSecret": "sec123",
+                "TEMP_UNIT": "C",
+            })
+            ctrl.myNetatmo.customNsHandler("nsdata", {})
+            ctrl.configDoneHandler()
+
+            with patch.object(ctrl.myNetatmo, "_callApi", side_effect=self._FakeApi):
+                ctrl.start()
+
+        valve_node = self.poly.getNode("090000000202")
+        self.assertIsNotNone(valve_node)
+        self.assertEqual(valve_node.driver_values["ST"]["value"], 1)
+        self.assertEqual(valve_node.driver_values["GV0"]["value"], 2)
+        self.assertEqual(valve_node.driver_values["GV1"]["value"], -64)
+        self.assertEqual(valve_node.driver_values["GV2"]["value"], 3.1)
 
 
 if __name__ == "__main__":

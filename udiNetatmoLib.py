@@ -9,11 +9,14 @@ except ImportError:
 
 from os import truncate
 from pathlib import Path
+import threading
 import xml.etree.ElementTree as ET
 #import udi_interface
 #import sys
 import time
 import math
+
+_PROFILE_LOCK = threading.Lock()
 
 
 def _profile_editors(temp_unit: str = "C") -> list:
@@ -341,34 +344,35 @@ def update_dynamic_profile(self, temp_unit: str = "C", force: bool = False) -> b
         logging.info("Deferring dynamic profile load until PG3x completes initialization (CONFIGDONE)")
         return False
 
-    payload = _dynamic_profile_payload(temp_unit)
-    last_payload = getattr(self, "_last_published_profile", None)
-    if not force and last_payload == payload:
-        logging.debug("Dynamic profile already up to date; skipping")
-        return True
-
-    updater = getattr(self.poly, "updateJsonProfile", None)
-    if callable(updater):
-        try:
-            updater(payload, {"waitResponse": True})
-            self._last_published_profile = payload
-            logging.info("Dynamic JSON profile updated successfully")
+    with _PROFILE_LOCK:
+        payload = _dynamic_profile_payload(temp_unit)
+        last_payload = getattr(self, "_last_published_profile", None)
+        if not force and last_payload == payload:
+            logging.debug("Dynamic profile already up to date; skipping")
             return True
-        except TypeError:
+
+        updater = getattr(self.poly, "updateJsonProfile", None)
+        if callable(updater):
             try:
-                updater(payload)
+                updater(payload, {"waitResponse": True})
                 self._last_published_profile = payload
                 logging.info("Dynamic JSON profile updated successfully")
                 return True
+            except TypeError:
+                try:
+                    updater(payload)
+                    self._last_published_profile = payload
+                    logging.info("Dynamic JSON profile updated successfully")
+                    return True
+                except Exception as err:
+                    logging.error("Dynamic profile update failed: {}".format(err))
             except Exception as err:
                 logging.error("Dynamic profile update failed: {}".format(err))
-        except Exception as err:
-            logging.error("Dynamic profile update failed: {}".format(err))
-    else:
-        logging.warning("updateJsonProfile not available; falling back to static updateProfile()")
-        self.poly.updateProfile()
-        self._last_published_profile = payload
-    return False
+        else:
+            logging.warning("updateJsonProfile not available; falling back to static updateProfile()")
+            self.poly.updateProfile()
+            self._last_published_profile = payload
+        return False
 
 def node_queue(self, data):
     if isinstance(data, dict) and data.get('address') == getattr(self, 'address', None):

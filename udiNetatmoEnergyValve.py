@@ -9,6 +9,7 @@ MIT License
 
 
 import time
+import threading
 import traceback
 import re
 
@@ -37,7 +38,8 @@ class udiNetatmoEnergyValve(udi_interface.Node):
         self._home = home
         self.primary = primary
         self.address = address
-        self.name = name        
+        self.name = name
+        self.node = self
         self.n_queue = []
         self.id = 'VALVE'
         self.drivers = [
@@ -50,25 +52,32 @@ class udiNetatmoEnergyValve(udi_interface.Node):
         self.apply_profile_driver_names()
 
         self.node_ready = False
+        self._start_lock = threading.Lock()
+        self._started = False
         self.poly.subscribe(self.poly.START, self.start, address)
         #self.poly.subscribe(self.poly.STOP, self.stop)
         self.poly.subscribe(self.poly.ADDNODEDONE, self.node_queue)
         self.poly.addNode(self)
         self.wait_for_node_done()
-        self.node = self.poly.getNode(address)
+        self.node = self.poly.getNode(address) or self
         logging.info('Start {} valve Node'.format(self.name))  
         time.sleep(1)
         self.n_queue = []  
-        self.nodeDefineDone = True
-        self.node_ready = True
+        self.start()
 
     
     
 
 
     def start(self):
-        logging.debug('Executing udiNetatmoEnergyValve start')
-        self.updateISYdrivers()        
+        with self._start_lock:
+            if self._started:
+                return
+            self._started = True
+            logging.debug('Executing udiNetatmoEnergyValve start')
+            self.updateISYdrivers()        
+            self.nodeDefineDone = True
+            self.node_ready = True
 
     def setOffline(self):
         if self.node is not None:

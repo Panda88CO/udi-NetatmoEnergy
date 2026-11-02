@@ -95,6 +95,17 @@ class TestNetatmoCloudApi(unittest.TestCase):
         self.assertIn("client", self.poly.Notices)
         self.assertEqual(self.cloud.customParameters["TEMP_UNIT"], "C")
 
+    def test_custom_params_handler_rejects_default_pg3x_placeholders(self):
+        self.cloud.customParamsHandler({
+            "clientID": "Enter clientID",
+            "clientSecret": "Enter clientSecret",
+            "TEMP_UNIT": "C",
+        })
+        self.assertFalse(self.cloud.customParamsDone())
+        self.assertIsNone(self.cloud.client_ID)
+        self.assertIsNone(self.cloud.client_SECRET)
+        self.assertIn("client", self.poly.Notices)
+
     def test_get_energy_homes_filters_only_energy_homes(self):
         with patch.object(self.cloud, "_callApi", return_value=SAMPLE_HOMESDATA):
             homes = self.cloud.get_energy_homes()

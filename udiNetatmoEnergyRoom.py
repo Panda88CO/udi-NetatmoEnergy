@@ -8,6 +8,7 @@ MIT License
 """
 
 import time
+import threading
 
 
 try:
@@ -37,6 +38,8 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
         self.home_id = home['id']
         self.room_id = room_id
         self.node_ready = False
+        self._start_lock = threading.Lock()
+        self._started = False
         self.n_queue = []
         #self.module = {'module_id':module_info['main_module'], 'type':'MAIN', 'home_id':module_info['home'] }
         #logging.debug('self.module = {}'.format(self.module))
@@ -55,6 +58,7 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
         self.primary = primary
         self.address = address
         self.name = name
+        self.node = self
 
         #self.myNetatmo = NetatmoWeather
         #self.home_id = module_info['home']
@@ -68,10 +72,10 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
 
         self.poly.addNode(self)
         self.wait_for_node_done()
-        self.node_ready = True
-        self.node = self.poly.getNode(address)
+        self.node = self.poly.getNode(address) or self
         logging.info('Start {} room Node'.format(self.name))  
         time.sleep(1)
+        self.start()
 
        
 
@@ -79,9 +83,14 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
 
 
     def start(self):
-        logging.debug('Executing udiNetatmoEnergyRoom start')
-        self.addNodes()
-        self.updateISYdrivers()
+        with self._start_lock:
+            if self._started:
+                return
+            self._started = True
+            logging.debug('Executing udiNetatmoEnergyRoom start')
+            self.addNodes()
+            self.updateISYdrivers()
+            self.node_ready = True
 
     def stop (self):
         pass
@@ -99,7 +108,7 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
             for indx in range(0, len(self._home['modules'])):
                 valve_info = self._home['modules'][indx]
                 logging.debug('Valve check {} {}'.format( self.room_id, valve_info))
-                if valve_info.get('room_id') == self.room_id and valve_info.get('type') in ('NRV', 'NATherm1', 'OTM'):
+                if valve_info.get('room_id') == self.room_id and valve_info.get('type') in ('NRV', 'NATherm1', 'OTM', 'BNS'):
                     valve_name = valve_info.get('name', valve_info['id'])
                     node_name = self.poly.getValidName(valve_name)
                     valve_id = valve_info['id']

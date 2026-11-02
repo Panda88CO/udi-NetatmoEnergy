@@ -89,6 +89,7 @@ class MockPolyglot:
         self._db_nodes = list(db_nodes or [])
         self.deleted_nodes = []
         self.json_profiles = []
+        self.lifecycle_events = []
         self.static_profile_updates = 0
         self.ready_called = 0
         self.stopped = False
@@ -97,6 +98,7 @@ class MockPolyglot:
         self.subscriptions.append((event, callback, address))
 
     def addNode(self, node, conn_status=None, rename=False):
+        self.lifecycle_events.append(("addNode", node.address))
         self._nodes[node.address] = node
         # Immediately fire ADDNODEDONE callbacks so wait_for_node_done() unblocks
         payload = {"address": node.address}
@@ -118,6 +120,7 @@ class MockPolyglot:
         return list(self._db_nodes)
 
     def delNode(self, address):
+        self.lifecycle_events.append(("delNode", address))
         self.deleted_nodes.append(address)
         self._nodes.pop(address, None)
 
@@ -129,9 +132,11 @@ class MockPolyglot:
         return clean[:14]
 
     def updateJsonProfile(self, payload, options=None):
+        self.lifecycle_events.append(("updateJsonProfile", [nd["id"] for nd in payload.get("nodedefs", [])]))
         self.json_profiles.append((payload, options))
 
     def updateProfile(self):
+        self.lifecycle_events.append(("updateProfile", None))
         self.static_profile_updates += 1
 
     def ready(self):

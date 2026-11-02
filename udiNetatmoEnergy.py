@@ -7,6 +7,7 @@ Copyright (C) 2023 Universal Devices
 MIT License
 """
 import time
+import threading
 import traceback
 import re
 import sys
@@ -24,7 +25,7 @@ from NetatmoOauthEnergy import NetatmoCloud
 from  udiNetatmoEnergyRoom import udiNetatmoEnergyRoom
 #from nodes.controller import Controller
 #from udi_interface import logging, Custom, Interface
-version = '0.2.0'
+version = '0.2.1'
 
 #polyglot = None
 #myNetatmo = None
@@ -51,11 +52,14 @@ class NetatmoController(udi_interface.Node):
         self.accessToken = None
         self.nodeDefineDone = False
         self.configDone = False
+        self._controller_added = False
+        self._start_lock = threading.Lock()
         self.name = name
         self.primary = primary
         self.address = address
+        self.node = self
         self.temp_unit = 0
-        self.nodes_in_db = self.poly.getNodesFromDb()
+        self.nodes_in_db = []
         self.myNetatmo = NetatmoCloud(self.poly, 'read_thermostat write_thermostat')
         self.hb  = 0
         #logging.debug('testing 1')
@@ -77,19 +81,21 @@ class NetatmoController(udi_interface.Node):
         self.home_list = []
         #logging.debug('testing 2')
 
-        self.poly.addNode(self)
-        #logging.debug('drivers : {}'.format(self.drivers))
-        #logging.debug('testing 3')
-        #self.wait_for_node_done()
-        #logging.debug('testing 4')
-        self.node = self.poly.getNode(self.address)
-        #logging.debug('testing 5')
-        self.nodes_in_db = self.poly.getNodesFromDb()
-        # Dynamic profile is loaded once configuration is done in start()
+        # Dynamic profile update and node additions are deferred until after PG3x initialization (CONFIGDONE)
         self.poly.ready()
        
 
-       
+    def _ensure_controller_node(self):
+        if not self.configDone:
+            logging.info('Deferring controller node addition until PG3x completes initialization (CONFIGDONE)')
+            return False
+        with self._start_lock:
+            if not self._controller_added:
+                self._controller_added = True
+                self.poly.addNode(self)
+                self.wait_for_node_done()
+                self.node = self.poly.getNode(self.address) or self
+        return True
 
     def start(self):
         logging.info('Executing start')
@@ -100,8 +106,9 @@ class NetatmoController(udi_interface.Node):
             time.sleep(1)
             logging.debug('Waiting for PG3x CONFIGDONE to complete')
 
-        # Load dynamic profile as soon as PG3x initialization (CONFIGDONE) is complete
+        # Load dynamic profile and add controller node only after PG3x initialization (CONFIGDONE) is complete
         self.update_dynamic_profile(self.myNetatmo.temp_unit)
+        self._ensure_controller_node()
 
         while not (self.configDone and self.myNetatmo.customParamsDone() and self.myNetatmo.customNsDone()):
         #while not (self.configDone):
@@ -117,13 +124,15 @@ class NetatmoController(udi_interface.Node):
             
         while not self.myNetatmo.authendicated():
             logging.warning('Access token is not yet available. Please authenticate.')
-            self.poly.Notices['auth'] = 'Please initiate authentication'
+            if 'auth' not in self.poly.Notices:
+                self.poly.Notices['auth'] = 'Please initiate authentication'
             time.sleep(5)            
 
         
         time.sleep(1)
         self.poly.Notices.clear()    
 
+        self.home_list = []
         self.home_ids = self.myNetatmo.get_energy_homes()
         if self.home_ids:
             self.node.setDriver('ST', 1, True, True)
@@ -155,7 +164,9 @@ class NetatmoController(udi_interface.Node):
 
 
     def addNodes(self):
-        
+        if not self.configDone:
+            logging.info('Deferring addNodes until PG3x completes initialization (CONFIGDONE)')
+            return
         logging.info('Adding rooms of selected homes')
         selected = False
         #primary_gateway_list = ['NAPlug'] # controller is there for sure 
@@ -218,14 +229,15 @@ class NetatmoController(udi_interface.Node):
 
     def configDoneHandler(self):
         # We use this to discover devices, or ask to authenticate if user has not already done so
-        if self.myNetatmo.customParamsDone():
-            self.poly.Notices.clear()
+        if self.myNetatmo.customParamsDone() and 'client' in self.poly.Notices:
+            self.poly.Notices.delete('client')
         logging.info('configDoneHandler called')
         #self.myNetatmo.updateOauthConfig()
         self.nodes_in_db = self.poly.getNodesFromDb()
         logging.debug('Nodes in Nodeserver - before cleanup: {} - {}'.format(len(self.nodes_in_db),self.nodes_in_db))
         self.configDone = True
         self.update_dynamic_profile(self.myNetatmo.temp_unit)
+        self._ensure_controller_node()
         
         #res = self.myNetatmo.get_home_info()
         #logging.debug('retrieved get_home_info data {}'.format(res))
