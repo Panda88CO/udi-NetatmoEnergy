@@ -64,8 +64,6 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
         #self.home_id = module_info['home']
         #self.main_module_id = module_info['main_module']
 
-        self.Parameters = Custom(self.poly, 'customparams')
-        self.Notices = Custom(self.poly, 'notices')
         self.poly.subscribe(self.poly.START, self.start, address)
         #self.poly.subscribe(self.poly.STOP, self.stop)
         self.poly.subscribe(self.poly.ADDNODEDONE, self.node_queue)
@@ -74,7 +72,6 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
         self.wait_for_node_done()
         self.node = self.poly.getNode(address) or self
         logging.info('Start {} room Node'.format(self.name))  
-        time.sleep(1)
         self.start()
 
        
@@ -188,18 +185,23 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
         logging.debug('set_set_point {} called'.format(command))
         t_stop = 0
         Ctemp = None
-        query = command.get('query')
+        query = (command or {}).get('query') or {}
         if 'STEMP.uom17' in query or 'stemp.uom17' in query:
             Ftemp = float(query.get('STEMP.uom17', query.get('stemp.uom17')))
-            Ctemp = round((Ftemp - 32)*5/9, 0)
+            Ctemp = round(int((Ftemp - 32)*5/9*2)/2, 1)
             #logging.debug('F 2 Celcius {}  {}'.format(Ftemp, Ctemp))
         elif 'STEMP.uom4' in query or 'stemp.uom4' in query:    
             Ctemp = round(int(float(query.get('STEMP.uom4', query.get('stemp.uom4')))*2)/2,1)
             #logging.debug('Celcius {}'.format(Ctemp))
         else:
             logging.error('something went wrong in set_setpoint {}'.format(query))
-        mode = self.ISY2sp_mode(int(query.get('SPMODE.uom25', query.get('spmode.uom25'))))
-        active_min = int(query.get('ACTIVET.uom44', query.get('active_t.uom44')))
+        spmode_raw = query.get('SPMODE.uom25', query.get('spmode.uom25', 0))
+        mode = self.ISY2sp_mode(int(spmode_raw if spmode_raw is not None else 0))
+        if mode == 'manual' and Ctemp is None:
+            logging.error('set_setpoint missing target temperature for manual mode: {}'.format(query))
+            return
+        active_raw = query.get('ACTIVET.uom44', query.get('active_t.uom44', 0))
+        active_min = int(active_raw if active_raw is not None else 0)
         if active_min != 0:
             t_now = int(time.time())
             t_stop = t_now + 60*active_min
@@ -208,16 +210,21 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
         try:
             if res and res.get('status') == 'ok':
                 self.update()
-        except:
+        except Exception:
             logging.error('set_setpoint failed')  
 
     def set_opmode(self, command):
         # {'address': 'room3956476596', 'cmd': 'OPMODE', 'value': '1', 'uom': '25', 'query': {}}
         logging.debug('set_opmode {} called'.format(command))
         t_stop = 0
-        query = command.get('query')
-        mode = self.ISY2op_mode( int(query.get('OPMODE.uom25', query.get('opmode.uom25'))))
-        active_min = int(query.get('ACTIVET.uom44', query.get('active_t.uom44')))
+        query = (command or {}).get('query') or {}
+        opmode_raw = query.get('OPMODE.uom25', query.get('opmode.uom25'))
+        if opmode_raw is None:
+            logging.error('something went wrong in set_opmode {}'.format(query))
+            return
+        mode = self.ISY2op_mode(int(opmode_raw))
+        active_raw = query.get('ACTIVET.uom44', query.get('active_t.uom44', 0))
+        active_min = int(active_raw if active_raw is not None else 0)
         if active_min != 0:
             t_now = int(time.time())
             t_stop = t_now + 60*active_min
@@ -226,7 +233,7 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
         try:
             if res and res.get('status') == 'ok':
                 self.update()
-        except:
+        except Exception:
             logging.error('set_opmode failed')    
 
     commands = {        

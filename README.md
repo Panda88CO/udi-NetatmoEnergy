@@ -55,6 +55,12 @@ To allow the node server to communicate with your Netatmo account, you need a pe
 - **Long Poll (`longPoll`)**: Default is **3600 seconds (60 minutes)**. Refreshes home layout (`/homesdata`) and updates all room and valve drivers.
 
 ## Release Notes
+- **0.2.2**
+  - Enforced strict post-`CONFIGDONE` initialization order: dynamic profile is published first after PG3x completes initialization, followed by controller, room, and valve node creation.
+  - Added per-node startup synchronization (`_start_lock`) and live `TEMP_UNIT` dynamic profile refresh.
+  - Added HTTP request timeouts (`timeout=15`), broader `RequestException` handling, and `0.5°C` precision for Fahrenheit-to-Celsius setpoint conversions.
+- **0.2.1**
+  - Rejected default PG3x placeholder credentials (`Enter clientID` / `Enter clientSecret`) and fixed valve startup attribute race conditions.
 - **0.2.0**
   - Added dynamic JSON profile loading (`updateJsonProfile`) after PG3x `CONFIGDONE` initialization.
   - Updated all node definitions, editors, and NLS identifiers to uppercase alphanumeric and added human-readable driver names.

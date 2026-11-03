@@ -55,7 +55,7 @@ class TestNodesAndLifecycle(unittest.TestCase):
             [nd["id"] for nd in published_payload["nodedefs"]],
             ["CONTROLLER", "ROOM", "VALVE"],
         )
-        self.assertIsNotNone(self.poly.getNode("controller"))
+        self.assertIsNotNone( self.poly.getNode("controller"))
         self.assertEqual(
             self.poly.lifecycle_events,
             [
@@ -63,6 +63,11 @@ class TestNodesAndLifecycle(unittest.TestCase):
                 ("addNode", "controller"),
             ],
         )
+
+        # Changing TEMP_UNIT via customParamsHandler after CONFIGDONE updates the dynamic profile
+        ctrl.customParamsHandler({"clientID": "id1", "clientSecret": "sec1", "TEMP_UNIT": "F"})
+        self.assertEqual(len(self.poly.json_profiles), 2)
+        self.assertEqual(ctrl.temp_unit, 1)
 
     def test_full_startup_node_discovery_driver_updates_and_db_cleanup(self):
         with patch("time.sleep"):
@@ -152,9 +157,14 @@ class TestNodesAndLifecycle(unittest.TestCase):
                     room_node.set_setpoint({
                         "address": "room1112223334",
                         "cmd": "SETPOINT",
-                        "query": {"STEMP.uom17": "68.0", "SPMODE.uom25": "1", "ACTIVET.uom44": "0"},
+                        "query": {"STEMP.uom17": "68.9", "SPMODE.uom25": "0", "ACTIVET.uom44": "0"},
                     })
-                    mock_sp.assert_called_once_with("home_energy_1", "1112223334", 20.0, "home", 0)
+                    mock_sp.assert_called_once_with("home_energy_1", "1112223334", 20.5, "manual", 0)
+
+                    # Manual mode with missing STEMP should not call API
+                    mock_sp.reset_mock()
+                    room_node.set_setpoint({"address": "room1112223334", "cmd": "SETPOINT", "query": {}})
+                    mock_sp.assert_not_called()
 
                 with patch.object(ctrl.myNetatmo, "execute_set_mode", return_value={"status": "ok"}) as mock_mode:
                     room_node.set_opmode({
@@ -163,6 +173,11 @@ class TestNodesAndLifecycle(unittest.TestCase):
                         "query": {"OPMODE.uom25": "2", "ACTIVET.uom44": "0"},
                     })
                     mock_mode.assert_called_once_with("home_energy_1", "hg", 0)
+
+                    # Missing OPMODE should not call API
+                    mock_mode.reset_mock()
+                    room_node.set_opmode({"address": "room1112223334", "cmd": "OPMODE", "query": {}})
+                    mock_mode.assert_not_called()
 
         # Verify stopHandler marks all nodes offline
         ctrl.stopHandler()

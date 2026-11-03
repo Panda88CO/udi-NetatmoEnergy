@@ -25,7 +25,7 @@ from NetatmoOauthEnergy import NetatmoCloud
 from  udiNetatmoEnergyRoom import udiNetatmoEnergyRoom
 #from nodes.controller import Controller
 #from udi_interface import logging, Custom, Interface
-version = '0.2.1'
+version = '0.2.2'
 
 #polyglot = None
 #myNetatmo = None
@@ -64,12 +64,11 @@ class NetatmoController(udi_interface.Node):
         self.hb  = 0
         #logging.debug('testing 1')
         #self.customParameters = Custom(self.poly, 'customparams')
-        self.Notices = Custom(self.poly, 'notices')
         self.n_queue = []
         #logging.debug('drivers : {}'.format(self.drivers))
         self.poly.subscribe(self.poly.STOP, self.stopHandler)
         self.poly.subscribe(self.poly.START, self.start, address)
-        self.poly.subscribe(self.poly.CUSTOMPARAMS, self.myNetatmo.customParamsHandler)
+        self.poly.subscribe(self.poly.CUSTOMPARAMS, self.customParamsHandler)
         #self.poly.subscribe(self.poly.CUSTOMDATA, self.myNetatmo.customDataHandler)
         self.poly.subscribe(self.poly.CUSTOMNS, self.myNetatmo.customNsHandler)
         self.poly.subscribe(self.poly.OAUTH, self.myNetatmo.oauthHandler)
@@ -227,6 +226,12 @@ class NetatmoController(udi_interface.Node):
                 logging.debug('updating node {} data'.format(nde))
                 nde.updateISYdrivers()
 
+    def customParamsHandler(self, userParams):
+        self.myNetatmo.customParamsHandler(userParams)
+        self.temp_unit = self.convert_temp_unit(self.myNetatmo.temp_unit)
+        if self.configDone:
+            self.update_dynamic_profile(self.myNetatmo.temp_unit)
+
     def configDoneHandler(self):
         # We use this to discover devices, or ask to authenticate if user has not already done so
         if self.myNetatmo.customParamsDone() and 'client' in self.poly.Notices:
@@ -236,6 +241,8 @@ class NetatmoController(udi_interface.Node):
         self.nodes_in_db = self.poly.getNodesFromDb()
         logging.debug('Nodes in Nodeserver - before cleanup: {} - {}'.format(len(self.nodes_in_db),self.nodes_in_db))
         self.configDone = True
+        if hasattr(self.poly, 'setCustomParamsDoc'):
+            self.poly.setCustomParamsDoc()
         self.update_dynamic_profile(self.myNetatmo.temp_unit)
         self._ensure_controller_node()
         
@@ -326,8 +333,8 @@ if __name__ == "__main__":
 
         polyglot.start({ 'version': version, 'requestId': True })
 
-        # Show the help in PG3 UI under the node's Configuration option
-        polyglot.setCustomParamsDoc()
+        # Show the help in PG3 UI under the node's Configuration option (deferred to configDoneHandler)
+        #polyglot.setCustomParamsDoc()
 
         # Update the profile files
         #polyglot.updateProfile()

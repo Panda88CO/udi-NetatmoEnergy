@@ -61,7 +61,6 @@ class udiNetatmoEnergyValve(udi_interface.Node):
         self.wait_for_node_done()
         self.node = self.poly.getNode(address) or self
         logging.info('Start {} valve Node'.format(self.name))  
-        time.sleep(1)
         self.n_queue = []  
         self.start()
 

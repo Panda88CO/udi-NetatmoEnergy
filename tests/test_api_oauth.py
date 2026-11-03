@@ -153,6 +153,18 @@ class TestNetatmoCloudApi(unittest.TestCase):
             ("POST", "/setthermmode?home_id=home_1&mode=away&endtime=1730007200", None),
         )
 
+    def test_call_api_passes_timeout_and_handles_request_exceptions(self):
+        import requests
+
+        with patch("requests.get", side_effect=requests.exceptions.RequestException("Connection reset")) as mock_get:
+            res = self.cloud._callApi("GET", "/homesdata")
+            self.assertIsNone(res)
+            mock_get.assert_called_once_with(
+                "https://api.netatmo.com/api/homesdata",
+                headers={"Authorization": "Bearer mock-access-token"},
+                timeout=15,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

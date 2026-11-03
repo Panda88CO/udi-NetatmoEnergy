@@ -150,6 +150,9 @@ def install_mock_udi_interface():
     """Install mock udi_interface (and fallback requests) into sys.modules."""
     logger = logging.getLogger("udi_NetatmoEnergy_test")
     logger.setLevel(logging.CRITICAL)
+    logger.propagate = False
+    if not logger.handlers:
+        logger.addHandler(logging.NullHandler())
 
     mod = types.ModuleType("udi_interface")
     mod.LOGGER = logger
@@ -165,12 +168,16 @@ def install_mock_udi_interface():
         req_mod = types.ModuleType("requests")
         exc_mod = types.ModuleType("requests.exceptions")
 
-        class HTTPError(Exception):
+        class RequestException(Exception):
             pass
 
-        class JSONDecodeError(Exception):
+        class HTTPError(RequestException):
             pass
 
+        class JSONDecodeError(RequestException):
+            pass
+
+        exc_mod.RequestException = RequestException
         exc_mod.HTTPError = HTTPError
         exc_mod.JSONDecodeError = JSONDecodeError
         req_mod.exceptions = exc_mod

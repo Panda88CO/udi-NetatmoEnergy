@@ -63,7 +63,6 @@ class NetatmoCloud(OAuth):
         logging.info('External service connectivity initialized...')
         #logging.debug('oauth : {}'.format(self.oauthConfig))
 
-        time.sleep(1)
         #while not self.handleCustomParamsDone:
         #    logging.debug('Waiting for customParams to complete - getAccessToken')
         #    time.sleep(0.2)
@@ -266,18 +265,18 @@ class NetatmoCloud(OAuth):
 
         try:
             if method == 'GET':
-                response = requests.get(completeUrl, headers=headers)
+                response = requests.get(completeUrl, headers=headers, timeout=15)
             elif method == 'DELETE':
-                response = requests.delete(completeUrl, headers=headers)
+                response = requests.delete(completeUrl, headers=headers, timeout=15)
             elif method == 'PATCH':
-                response = requests.patch(completeUrl, headers=headers, json=body)
+                response = requests.patch(completeUrl, headers=headers, json=body, timeout=15)
             elif method == 'POST':
                 if body is not None:
-                    response = requests.post(completeUrl, headers=headers, json=body)
+                    response = requests.post(completeUrl, headers=headers, json=body, timeout=15)
                 else:
-                    response = requests.post(completeUrl, headers=headers)
+                    response = requests.post(completeUrl, headers=headers, timeout=15)
             elif method == 'PUT':
-                response = requests.put(completeUrl, headers=headers)
+                response = requests.put(completeUrl, headers=headers, timeout=15)
 
             response.raise_for_status()
             try:
@@ -285,7 +284,7 @@ class NetatmoCloud(OAuth):
             except requests.exceptions.JSONDecodeError:
                 return response.text
 
-        except requests.exceptions.HTTPError as error:
+        except requests.exceptions.RequestException as error:
             logging.error(f"Call { method } { completeUrl } failed: { error }")
             return None
 
