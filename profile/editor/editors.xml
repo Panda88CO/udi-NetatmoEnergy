@@ -5,28 +5,22 @@
 
     <editor id="BOOL">
         <range uom="2" subset="0,1" />
-        <range uom="25" subset="99" nls="ERROR" />
     </editor>
 
-      <editor id="CONNECT">
-        <range uom="25" subset="0-1,99"  nls="CONNECT"/>
-    </editor>  
+    <editor id="CONNECT">
+        <range uom="25" subset="0-1,99" nls="CONNECT" />
+    </editor>
 
     <editor id="TEMPERATURE">
         <range uom="4" min="-50" max="65" prec="1" />
-        <range uom="17" min="-50" max="150" prec="1" />
-        <range uom="25" subset="0,99" nls="ERROR" />
     </editor>
 
     <editor id="SETTEMP">
         <range uom="4" min="5" max="35" step="0.5" prec="1" />
-        <range uom="17" min="41" max="95" step="0.5" prec="1" />   
     </editor>
-
 
     <editor id="TTIMESTAMP">
         <range uom="151" min="0" max="2147483647" prec="0" />
-        <range uom="25" subset="99" nls="ERROR" />
     </editor>
 
     <editor id="TCTRLMODE">
@@ -38,33 +32,27 @@
     </editor>
 
     <editor id="ENERGYREQ">
-        <range uom="0" min="0" max="10000"/>
-        <range uom="25" subset="0,99" nls="ERROR" />
-    </editor>    
+        <range uom="0" min="0" max="10000" />
+    </editor>
 
     <editor id="THMODE">
-        <!--<range uom="25" subset="0-2" nls="THMODE" />-->
         <range uom="25" subset="0-1" nls="THMODE" />
     </editor>
 
     <editor id="TMIN">
-         <range uom="44" min="0" max="120" prec="0" />
+        <range uom="44" min="0" max="120" prec="0" />
     </editor>
 
     <editor id="BATTERY">
         <range uom="25" subset="0-5,99" nls="BATTERY" />
     </editor>
 
-
     <editor id="BATVALUE">
-        <range uom="72"  min="0" max="7" prec="2" />
-        <range uom="25" subset="0,99" nls="ERROR" />
+        <range uom="72" min="0" max="7" prec="2" />
     </editor>
 
-
     <editor id="RFSTRENGTH">
-        <range uom="131"  min="-100" max="174"/>
-        <range uom="25" subset="0,99" nls="ERROR" />
+        <range uom="131" min="-174" max="174" prec="0" />
     </editor>
 
     <editor id="UNIXTIME">

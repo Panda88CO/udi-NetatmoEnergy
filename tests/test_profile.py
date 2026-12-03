@@ -27,7 +27,9 @@ class TestProfileSchema(unittest.TestCase):
             ed_id = ed.attrib.get("id", "")
             self.assertRegex(ed_id, UPPER_ALNUM_RE, f"Editor id '{ed_id}' must be uppercase alphanumeric")
             editor_ids.add(ed_id)
-            for rng in ed.findall("./range"):
+            ranges = ed.findall("./range")
+            self.assertEqual(len(ranges), 1, f"Static editor '{ed_id}' must define exactly one single-UOM range")
+            for rng in ranges:
                 nls = rng.attrib.get("nls")
                 if nls is not None:
                     self.assertRegex(nls, UPPER_ALNUM_RE, f"Editor nls '{nls}' must be uppercase alphanumeric")
@@ -57,19 +59,31 @@ class TestProfileSchema(unittest.TestCase):
         self.assertIn("nodedefs", payload_c)
 
         editors_by_id = {e["id"]: e for e in payload_c["editors"]}
-        for ed_id in editors_by_id:
+        for ed_id, ed in editors_by_id.items():
             self.assertRegex(ed_id, UPPER_ALNUM_RE)
+            self.assertEqual(len(ed["ranges"]), 1, f"Dynamic editor '{ed_id}' must define exactly one single-UOM range")
 
-        # Verify TTIMESTAMP uses uom=151 (Unix timestamp)
+        # Verify TTIMESTAMP uses uom=151 only (no uom=25 fallback)
         self.assertIn("TTIMESTAMP", editors_by_id)
-        ts_ranges = editors_by_id["TTIMESTAMP"]["ranges"]
-        self.assertEqual(ts_ranges[0]["uom"], "151")
+        self.assertEqual(editors_by_id["TTIMESTAMP"]["ranges"], [{"uom": "151", "min": 0, "max": 2147483647, "prec": 0}])
 
-        # Verify TEMPERATURE editor range ordering switches for C vs F
-        self.assertEqual(editors_by_id["TEMPERATURE"]["ranges"][0]["uom"], "4")
+        # Verify measurement editors use strictly a single UOM with no uom=25 fallback
+        for meas_ed in ("BOOL", "TEMPERATURE", "SETTEMP", "TTIMESTAMP", "ENERGYREQ", "BATVALUE", "RFSTRENGTH", "UNIXTIME"):
+            uoms = [r["uom"] for r in editors_by_id[meas_ed]["ranges"]]
+            self.assertNotIn("25", uoms, f"{meas_ed} must not have uom=25 fallback")
+
+        # Verify TEMPERATURE and SETTEMP switch exclusively between uom=4 (C) and uom=17 (F)
+        self.assertEqual([r["uom"] for r in editors_by_id["TEMPERATURE"]["ranges"]], ["4"])
+        self.assertEqual([r["uom"] for r in editors_by_id["SETTEMP"]["ranges"]], ["4"])
         payload_f = lib._dynamic_profile_payload("F")
         editors_f = {e["id"]: e for e in payload_f["editors"]}
-        self.assertEqual(editors_f["TEMPERATURE"]["ranges"][0]["uom"], "17")
+        self.assertEqual([r["uom"] for r in editors_f["TEMPERATURE"]["ranges"]], ["17"])
+        self.assertEqual([r["uom"] for r in editors_f["SETTEMP"]["ranges"]], ["17"])
+
+        # Verify VALVE includes GV3 (Last Update Time, TTIMESTAMP)
+        nodedefs_by_id = {n["id"]: n for n in payload_c["nodedefs"]}
+        valve_props = {p["id"]: p for p in nodedefs_by_id["VALVE"]["properties"]}
+        self.assertEqual(valve_props["GV3"]["editor"], "TTIMESTAMP")
 
         # Verify all nodedef properties have names and valid editors
         nodedefs_by_id = {n["id"]: n for n in payload_c["nodedefs"]}
@@ -103,6 +117,7 @@ class TestProfileSchema(unittest.TestCase):
         self.assertEqual(ctrl_names.get("GV29"), "Connection Status")
         self.assertEqual(ctrl_names.get("GV30"), "Webhook Test")
         self.assertEqual(lib.get_driver_names_from_profile("ROOM").get("GV3"), "Last Update Time")
+        self.assertEqual(lib.get_driver_names_from_profile("VALVE").get("GV3"), "Last Update Time")
 
 
 if __name__ == "__main__":

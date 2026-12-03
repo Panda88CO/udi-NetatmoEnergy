@@ -22,28 +22,14 @@ _PROFILE_LOCK = threading.Lock()
 def _profile_editors(temp_unit: str = "C") -> list:
     is_fahrenheit = str(temp_unit or "C").strip().upper().startswith("F")
     temp_ranges = (
-        [
-            {"uom": "17", "min": -50, "max": 150, "prec": 1},
-            {"uom": "4", "min": -50, "max": 65, "prec": 1},
-            {"uom": "25", "subset": "0,99", "names": {"0": "No support", "99": "Unknown"}},
-        ]
+        [{"uom": "17", "min": -50, "max": 150, "prec": 1}]
         if is_fahrenheit
-        else [
-            {"uom": "4", "min": -50, "max": 65, "prec": 1},
-            {"uom": "17", "min": -50, "max": 150, "prec": 1},
-            {"uom": "25", "subset": "0,99", "names": {"0": "No support", "99": "Unknown"}},
-        ]
+        else [{"uom": "4", "min": -50, "max": 65, "prec": 1}]
     )
     set_temp_ranges = (
-        [
-            {"uom": "17", "min": 41, "max": 95, "step": 0.5, "prec": 1},
-            {"uom": "4", "min": 5, "max": 35, "step": 0.5, "prec": 1},
-        ]
+        [{"uom": "17", "min": 41, "max": 95, "step": 0.5, "prec": 1}]
         if is_fahrenheit
-        else [
-            {"uom": "4", "min": 5, "max": 35, "step": 0.5, "prec": 1},
-            {"uom": "17", "min": 41, "max": 95, "step": 0.5, "prec": 1},
-        ]
+        else [{"uom": "4", "min": 5, "max": 35, "step": 0.5, "prec": 1}]
     )
     return [
         {
@@ -52,10 +38,7 @@ def _profile_editors(temp_unit: str = "C") -> list:
         },
         {
             "id": "BOOL",
-            "ranges": [
-                {"uom": "2", "subset": "0,1"},
-                {"uom": "25", "subset": "99", "names": {"99": "Unknown"}},
-            ],
+            "ranges": [{"uom": "2", "subset": "0,1"}],
         },
         {
             "id": "CONNECT",
@@ -77,10 +60,7 @@ def _profile_editors(temp_unit: str = "C") -> list:
         },
         {
             "id": "TTIMESTAMP",
-            "ranges": [
-                {"uom": "151", "min": 0, "max": 2147483647, "prec": 0},
-                {"uom": "25", "subset": "99", "names": {"99": "Unknown"}},
-            ],
+            "ranges": [{"uom": "151", "min": 0, "max": 2147483647, "prec": 0}],
         },
         {
             "id": "TCTRLMODE",
@@ -114,10 +94,7 @@ def _profile_editors(temp_unit: str = "C") -> list:
         },
         {
             "id": "ENERGYREQ",
-            "ranges": [
-                {"uom": "0", "min": 0, "max": 10000},
-                {"uom": "25", "subset": "0,99", "names": {"0": "No support", "99": "Unknown"}},
-            ],
+            "ranges": [{"uom": "0", "min": 0, "max": 10000}],
         },
         {
             "id": "THMODE",
@@ -153,17 +130,11 @@ def _profile_editors(temp_unit: str = "C") -> list:
         },
         {
             "id": "BATVALUE",
-            "ranges": [
-                {"uom": "72", "min": 0, "max": 7, "prec": 2},
-                {"uom": "25", "subset": "0,99", "names": {"0": "No support", "99": "Unknown"}},
-            ],
+            "ranges": [{"uom": "72", "min": 0, "max": 7, "prec": 2}],
         },
         {
             "id": "RFSTRENGTH",
-            "ranges": [
-                {"uom": "131", "min": -100, "max": 174},
-                {"uom": "25", "subset": "0,99", "names": {"0": "No support", "99": "Unknown"}},
-            ],
+            "ranges": [{"uom": "131", "min": -174, "max": 174, "prec": 0}],
         },
         {
             "id": "UNIXTIME",
@@ -284,6 +255,7 @@ def _dynamic_profile_payload(temp_unit: str = "C") -> dict:
                     {"id": "GV0", "editor": "BATTERY", "name": "Battery Level"},
                     {"id": "GV1", "editor": "RFSTRENGTH", "name": "RF Strength"},
                     {"id": "GV2", "editor": "BATVALUE", "name": "Battery Reading"},
+                    {"id": "GV3", "editor": "TTIMESTAMP", "name": "Last Update Time"},
                 ],
                 "cmds": {
                     "sends": [],

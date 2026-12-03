@@ -132,6 +132,7 @@ class TestNetatmoCloudApi(unittest.TestCase):
         self.assertNotIn("home_weather_2", homes)
 
     def test_get_home_status_and_getters_with_uom151_timestamp(self):
+        self.assertIsNone(self.cloud.get_last_update_time("home_energy_1"))
         with patch.object(self.cloud, "_callApi", return_value=SAMPLE_HOMESTATUS):
             status = self.cloud.get_home_status("home_energy_1")
         self.assertIsNotNone(status)

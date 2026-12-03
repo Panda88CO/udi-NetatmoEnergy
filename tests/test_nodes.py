@@ -135,13 +135,15 @@ class TestNodesAndLifecycle(unittest.TestCase):
         self.assertEqual(room_node.driver_values["GV3"]["value"], 1730000123)
         self.assertEqual(room_node.driver_values["GV3"]["uom"], 151)
 
-        # Verify Valve drivers
+        # Verify Valve drivers (including Last Update Time GV3)
         self.assertEqual(valve_node.driver_values["ST"]["value"], 1)
         self.assertEqual(valve_node.driver_values["GV0"]["value"], 2)  # 'high' -> 2
         self.assertEqual(valve_node.driver_values["GV1"]["value"], -64)
         self.assertEqual(valve_node.driver_values["GV1"]["uom"], 131)
         self.assertEqual(valve_node.driver_values["GV2"]["value"], 3.1)
         self.assertEqual(valve_node.driver_values["GV2"]["uom"], 72)
+        self.assertEqual(valve_node.driver_values["GV3"]["value"], 1730000123)
+        self.assertEqual(valve_node.driver_values["GV3"]["uom"], 151)
 
         ctrl.stopHandler()
         self.assertEqual(ctrl.driver_values["GV29"]["value"], 0)
@@ -225,19 +227,40 @@ class TestNodesAndLifecycle(unittest.TestCase):
                     self.assertEqual(ctrl.reported_cmds[-1], ("DON", 2))
             ctrl.stopHandler()
 
-            # Mark room and valve unreachable and verify offline driver fallback (99 / uom=25)
+            # Mark room and valve unreachable and verify ST=0 without overwriting last valid measurements or timestamps with uom=25
             ctrl.myNetatmo.energy_data["home_energy_1"]["rooms"]["1112223334"]["reachable"] = False
             ctrl.myNetatmo.energy_data["home_energy_1"]["modules"]["09:00:00:00:02:02"]["reachable"] = False
             room_node.updateISYdrivers()
             valve_node.updateISYdrivers()
 
             self.assertEqual(room_node.driver_values["ST"]["value"], 0)
-            self.assertEqual(room_node.driver_values["CLITEMP"]["value"], 99)
-            self.assertEqual(room_node.driver_values["GV3"]["value"], 99)
+            self.assertEqual(room_node.driver_values["CLITEMP"]["value"], 20.5)
+            self.assertEqual(room_node.driver_values["CLITEMP"]["uom"], 4)
+            self.assertEqual(room_node.driver_values["CLISPH"]["value"], 21.0)
+            self.assertEqual(room_node.driver_values["CLISPH"]["uom"], 4)
+            self.assertEqual(room_node.driver_values["GV3"]["value"], 1730000123)
+            self.assertEqual(room_node.driver_values["GV3"]["uom"], 151)
             self.assertEqual(valve_node.driver_values["ST"]["value"], 0)
-            self.assertEqual(valve_node.driver_values["GV0"]["value"], 99)
-            self.assertEqual(valve_node.driver_values["GV1"]["value"], 99)
-            self.assertEqual(valve_node.driver_values["GV2"]["value"], 99)
+            self.assertEqual(valve_node.driver_values["GV0"]["value"], 2)
+            self.assertEqual(valve_node.driver_values["GV1"]["value"], -64)
+            self.assertEqual(valve_node.driver_values["GV1"]["uom"], 131)
+            self.assertEqual(valve_node.driver_values["GV2"]["value"], 3.1)
+            self.assertEqual(valve_node.driver_values["GV2"]["uom"], 72)
+            self.assertEqual(valve_node.driver_values["GV3"]["value"], 1730000123)
+            self.assertEqual(valve_node.driver_values["GV3"]["uom"], 151)
+
+            # Empty/invalid room or valve payload must NOT bump GV3 or GV28 timestamps
+            prev_gv28 = ctrl.driver_values["GV28"]["value"]
+            with patch.object(ctrl.myNetatmo, "get_home_status", return_value=None):
+                ctrl.update()
+            self.assertEqual(ctrl.driver_values["GV28"]["value"], prev_gv28)
+            ctrl.myNetatmo.energy_data["home_energy_1"]["meas_time"] = 1730099999
+            ctrl.myNetatmo.energy_data["home_energy_1"]["rooms"]["1112223334"] = {"id": "1112223334", "reachable": True}
+            ctrl.myNetatmo.energy_data["home_energy_1"]["modules"]["09:00:00:00:02:02"] = {"id": "09:00:00:00:02:02", "reachable": True}
+            room_node.updateISYdrivers()
+            valve_node.updateISYdrivers()
+            self.assertEqual(room_node.driver_values["GV3"]["value"], 1730000123)
+            self.assertEqual(valve_node.driver_values["GV3"]["value"], 1730000123)
 
     def test_start_callback_during_addnode_does_not_raise_missing_node_attr(self):
         """Regression test for PG3x race where START fires during addNode before wait_for_node_done returns."""

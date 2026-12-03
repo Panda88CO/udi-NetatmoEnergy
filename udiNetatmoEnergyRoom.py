@@ -44,15 +44,16 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
         #self.module = {'module_id':module_info['main_module'], 'type':'MAIN', 'home_id':module_info['home'] }
         #logging.debug('self.module = {}'.format(self.module))
         self.id = 'ROOM'
+        temp_uom = 17 if self.convert_temp_unit(self.myNetatmo.temp_unit) == 1 else 4
         self.drivers = [
-            {'driver' : 'CLITEMP', 'value': 99,  'uom':25, 'name': 'Temperature'}, 
-            {'driver' : 'CLISPH', 'value': 99,  'uom':25, 'name': 'Set Point'}, 
-            {'driver' : 'CLIMD', 'value': 99,  'uom':25, 'name': 'Mode'}, 
-            {'driver' : 'GV0', 'value': 99,  'uom':25, 'name': 'Energy Request'}, 
-            {'driver' : 'GV1', 'value': 0,  'uom':2, 'name': 'Window Open'}, 
-            {'driver' : 'GV2', 'value': 0,  'uom':2, 'name': 'Predictive'}, 
-            {'driver' : 'GV3', 'value': 99,  'uom':25, 'name': 'Last Update Time'},      
-            {'driver' : 'ST', 'value': 99,  'uom':25, 'name': 'Room State'}, 
+            {'driver' : 'CLITEMP', 'value': 0,   'uom': temp_uom, 'name': 'Temperature'},
+            {'driver' : 'CLISPH', 'value': 0,   'uom': temp_uom, 'name': 'Set Point'},
+            {'driver' : 'CLIMD', 'value': 99,  'uom': 25,       'name': 'Mode'},
+            {'driver' : 'GV0', 'value': 0,     'uom': 0,        'name': 'Energy Request'},
+            {'driver' : 'GV1', 'value': 0,     'uom': 2,        'name': 'Window Open'},
+            {'driver' : 'GV2', 'value': 0,     'uom': 2,        'name': 'Predictive'},
+            {'driver' : 'GV3', 'value': 0,     'uom': 151,      'name': 'Last Update Time'},
+            {'driver' : 'ST', 'value': 99,     'uom': 25,       'name': 'Room State'},
             ]
         self.apply_profile_driver_names()
         self.primary = primary
@@ -128,54 +129,66 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
 
    
         
+    def _sync_temp_driver_uom(self, temp_uom: int) -> None:
+        for drv in self.drivers:
+            if isinstance(drv, dict) and drv.get('driver') in ('CLITEMP', 'CLISPH'):
+                drv['uom'] = temp_uom
+
     def updateISYdrivers(self):
         logging.debug('updateISYdrivers')
-        #data = self.myNetatmo.get_module_data(self.module)
-        #logging.debug('Main module data: {}'.format(data))
         if self.node is not None:
-
             if self.myNetatmo.get_room_online(self.home_id, self.room_id):
                 self.node.setDriver('ST', 1)
-                logging.debug('TempUnit = {} {}'.format(self.myNetatmo.temp_unit, self.convert_temp_unit(self.myNetatmo.temp_unit)))
+                valid_data = False
+                is_fahrenheit = self.convert_temp_unit(self.myNetatmo.temp_unit) == 1
+                temp_uom = 17 if is_fahrenheit else 4
+                self._sync_temp_driver_uom(temp_uom)
+                logging.debug('TempUnit = {} ({})'.format(self.myNetatmo.temp_unit, temp_uom))
                 room_temp = self.myNetatmo.get_room_temp(self.home_id, self.room_id)
                 sp_temp = self.myNetatmo.get_room_setpoint_temp(self.home_id, self.room_id)
-                if self.convert_temp_unit(self.myNetatmo.temp_unit) == 0:
+                if not is_fahrenheit:
                     if room_temp is not None:
-                        self.node.setDriver('CLITEMP', round(room_temp,1), True, False, 4 )
-                    else:
-                        self.node.setDriver('CLITEMP', 99, True, False, 25 )
+                        self.node.setDriver('CLITEMP', round(room_temp, 1), True, False, 4)
+                        valid_data = True
                     if sp_temp is not None:
-                        self.node.setDriver('CLISPH', round(int(sp_temp*2)/2,1), True, False, 4 )
-                    else:
-                        self.node.setDriver('CLISPH', 99, True, False, 25 )
+                        self.node.setDriver('CLISPH', round(int(sp_temp * 2) / 2, 1), True, False, 4)
+                        valid_data = True
                 else:
                     if room_temp is not None:
-                        self.node.setDriver('CLITEMP', round(int(2*(room_temp*9/5+32))/2,1), True, False, 17 )
-                    else:
-                        self.node.setDriver('CLITEMP', 99, True, False, 25 )
+                        self.node.setDriver('CLITEMP', round(int(2 * (room_temp * 9 / 5 + 32)) / 2, 1), True, False, 17)
+                        valid_data = True
                     if sp_temp is not None:
-                        self.node.setDriver('CLISPH', round(int(2*(sp_temp*9/5+32))/2,0), True, False, 17 )
-                    else:
-                        self.node.setDriver('CLISPH', 99, True, False, 25 )
-                self.node.setDriver('CLIMD', self.t_mode2ISY(self.myNetatmo.get_room_setpoint_mode(self.home_id, self.room_id)))
+                        self.node.setDriver('CLISPH', round(int(2 * (sp_temp * 9 / 5 + 32)) / 2, 1), True, False, 17)
+                        valid_data = True
+
+                sp_mode = self.myNetatmo.get_room_setpoint_mode(self.home_id, self.room_id)
+                if sp_mode is not None:
+                    mode_val = self.t_mode2ISY(sp_mode)
+                    if mode_val != 99:
+                        self.node.setDriver('CLIMD', mode_val)
+                        valid_data = True
+
                 heat_req = self.myNetatmo.get_room_heat_power_request(self.home_id, self.room_id)
                 if heat_req is not None:
                     self.node.setDriver('GV0', heat_req, True, False, 0)
-                else:
-                    self.node.setDriver('GV0', 99, True, False, 25)
-                self.node.setDriver('GV1', self.bool2ISY(self.myNetatmo.get_room_open_window(self.home_id, self.room_id)))
-                self.node.setDriver('GV2', self.bool2ISY(self.myNetatmo.get_room_anticipating(self.home_id, self.room_id)))
-                self.node.setDriver('GV3', int(self.myNetatmo.get_last_update_time(self.home_id)), True, True, 151)
- 
+                    valid_data = True
+
+                open_win = self.myNetatmo.get_room_open_window(self.home_id, self.room_id)
+                if open_win is not None:
+                    self.node.setDriver('GV1', self.bool2ISY(open_win), True, False, 2)
+                    valid_data = True
+
+                anticipating = self.myNetatmo.get_room_anticipating(self.home_id, self.room_id)
+                if anticipating is not None:
+                    self.node.setDriver('GV2', self.bool2ISY(anticipating), True, False, 2)
+                    valid_data = True
+
+                if valid_data:
+                    last_ts = self.myNetatmo.get_last_update_time(self.home_id)
+                    if last_ts is not None:
+                        self.node.setDriver('GV3', int(last_ts), True, True, 151)
             else:
-                self.node.setDriver('CLITEMP', 99, True, False, 25 )
-                self.node.setDriver('CLISPH', 99, True, False, 25 )
-                self.node.setDriver('CLIMD', 99, True, False, 25 )
-                self.node.setDriver('GV0', 99, True, False, 25 )
-                self.node.setDriver('GV1', 99, True, False, 25 )
-                self.node.setDriver('GV2', 99, True, False, 25 )
-                self.node.setDriver('GV3', 99, True, False, 25 )
-                self.node.setDriver('ST', 0) 
+                self.node.setDriver('ST', 0)
 
 
 

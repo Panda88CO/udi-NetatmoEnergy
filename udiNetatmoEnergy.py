@@ -194,9 +194,11 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
         self.node.setDriver('GV29', 1 if (self.webhook_registered and self.webhookSuccess == 'Success') else 0, True, True)
 
         #update data
+        any_valid = False
         for home in self.home_list:
-            self.myNetatmo.get_home_status(home['id'])
-        if self.home_list:
+            if self._has_valid_home_status(self.myNetatmo.get_home_status(home['id'])):
+                any_valid = True
+        if any_valid:
             self.node.setDriver('GV28', int(time.time()), True, True, 151)
         self.addNodes()
         self._start_webhook_worker()
@@ -261,6 +263,13 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
 
         self.nodeDefineDone = True
 
+    def _has_valid_home_status(self, status) -> bool:
+        return (
+            isinstance(status, dict)
+            and ('rooms' in status or 'modules' in status)
+            and 'error' not in status
+        )
+
     def update_ISY_data(self):
         logging.info('update_ISY_data executing:')
         nodes = self.poly.nodes()
@@ -270,10 +279,13 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
                 nde.updateISYdrivers()
 
     def customParamsHandler(self, userParams):
+        prev_unit = self.temp_unit
         self.myNetatmo.customParamsHandler(userParams)
         self.temp_unit = self.convert_temp_unit(self.myNetatmo.temp_unit)
         if self.configDone:
             self.update_dynamic_profile(self.myNetatmo.temp_unit)
+            if self.nodeDefineDone and self.temp_unit != prev_unit:
+                self.update_ISY_data()
 
     def configDoneHandler(self):
         # We use this to discover devices, or ask to authenticate if user has not already done so
@@ -319,9 +331,11 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
     def update(self, command=None):
         self.updateISYdrivers()
         if self.nodeDefineDone:
+            any_valid = False
             for home in self.home_list:
-                self.myNetatmo.get_home_status(home['id'])
-            if self.home_list:
+                if self._has_valid_home_status(self.myNetatmo.get_home_status(home['id'])):
+                    any_valid = True
+            if any_valid:
                 self.node.setDriver('GV28', int(time.time()), True, True, 151)
             self.update_ISY_data()
               
@@ -353,9 +367,11 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
                         self.webhook_registered = self.myNetatmo.add_webhook()
                     self.node.setDriver('GV29', 1 if (self.webhook_registered and self.webhookSuccess == 'Success') else 0, True, True)
                     self.myNetatmo.get_homes_info()
+                    any_valid = False
                     for home in self.home_list:
-                        self.myNetatmo.get_home_status(home['id'])
-                    if self.home_list:
+                        if self._has_valid_home_status(self.myNetatmo.get_home_status(home['id'])):
+                            any_valid = True
+                    if any_valid:
                         self.node.setDriver('GV28', int(time.time()), True, True, 151)
 
                     for nde in nodes:
@@ -365,9 +381,11 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
                                                 
                 if 'shortPoll' in polltype:
                     self.heartbeat()
+                    any_valid = False
                     for home in self.home_list:
-                        self.myNetatmo.get_home_status(home['id'])
-                    if self.home_list:
+                        if self._has_valid_home_status(self.myNetatmo.get_home_status(home['id'])):
+                            any_valid = True
+                    if any_valid:
                         self.node.setDriver('GV28', int(time.time()), True, True, 151)
                     for nde in nodes:
                         if nde.address != 'controller':   # but not the setup node

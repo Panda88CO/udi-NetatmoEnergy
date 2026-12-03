@@ -407,9 +407,9 @@ class NetatmoCloud(NetatmoOAuthBase):
         return 0
 
     def get_last_update_time(self, home_id):
-        if home_id in self.energy_data and "meas_time" in self.energy_data[home_id]:
+        if home_id in self.energy_data and self.energy_data[home_id].get("meas_time") is not None:
             return int(self.energy_data[home_id]["meas_time"])
-        return int(time.time())
+        return None
 
     def get_room_temp(self, home_id, room_id):
         logging.debug("get_room_temp")
@@ -470,9 +470,7 @@ class NetatmoCloud(NetatmoOAuthBase):
             and "rooms" in self.energy_data[home_id]
             and room_id in self.energy_data[home_id]["rooms"]
         ):
-            return self.energy_data[home_id]["rooms"][room_id].get(
-                "anticipating", False
-            )
+            return self.energy_data[home_id]["rooms"][room_id].get("anticipating")
         else:
             return None
 
@@ -484,7 +482,7 @@ class NetatmoCloud(NetatmoOAuthBase):
             and room_id in self.energy_data[home_id]["rooms"]
         ):
             return self.energy_data[home_id]["rooms"][room_id].get(
-                "heating_power_request", 0
+                "heating_power_request"
             )
         else:
             return None
@@ -496,9 +494,7 @@ class NetatmoCloud(NetatmoOAuthBase):
             and "rooms" in self.energy_data[home_id]
             and room_id in self.energy_data[home_id]["rooms"]
         ):
-            return self.energy_data[home_id]["rooms"][room_id].get(
-                "open_window", False
-            )
+            return self.energy_data[home_id]["rooms"][room_id].get("open_window")
         else:
             return None
 

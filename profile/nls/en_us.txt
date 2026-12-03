@@ -33,14 +33,12 @@ ST-NVALVE-ST-NAME = Valve State
 ST-NVALVE-GV0-NAME = Battery Level 
 ST-NVALVE-GV1-NAME = RF Strength 
 ST-NVALVE-GV2-NAME = Battery Reading
+ST-NVALVE-GV3-NAME = Last Update Time
 CMD-NVALVE-UPDATE-NAME = Force Update 
 
 CONNECT-0 = Not Connected
 CONNECT-1 = Connected
 CONNECT-99 = Unknown
-
-ERROR-0 = No support
-ERROR-99 = Unknown
 
 THMODE-0 = Manual
 THMODE-1 = Home/Schedule

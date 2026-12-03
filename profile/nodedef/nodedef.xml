@@ -49,11 +49,13 @@
   </nodeDef>
 
   <nodeDef id="VALVE" nls="NVALVE">
+    <editors />
     <sts>
       <st id="ST" editor="CONNECT" />
       <st id="GV0" editor="BATTERY" />
       <st id="GV1" editor="RFSTRENGTH" />
       <st id="GV2" editor="BATVALUE" />
+      <st id="GV3" editor="TTIMESTAMP" />
     </sts>
     <cmds>
       <sends />

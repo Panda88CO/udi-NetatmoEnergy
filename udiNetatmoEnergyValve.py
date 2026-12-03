@@ -43,11 +43,11 @@ class udiNetatmoEnergyValve(udi_interface.Node):
         self.n_queue = []
         self.id = 'VALVE'
         self.drivers = [
-
-            {'driver' : 'GV0', 'value': 99,  'uom':25, 'name': 'Battery Level'}, 
-            {'driver' : 'GV2', 'value': 99,  'uom':25, 'name': 'Battery Reading'}, 
-            {'driver' : 'GV1', 'value': 99,  'uom':25, 'name': 'RF Strength'},       
-            {'driver' : 'ST', 'value': 99,  'uom':25, 'name': 'Valve State'}, 
+            {'driver' : 'GV0', 'value': 99, 'uom': 25,  'name': 'Battery Level'},
+            {'driver' : 'GV2', 'value': 0,  'uom': 72,  'name': 'Battery Reading'},
+            {'driver' : 'GV1', 'value': 0,  'uom': 131, 'name': 'RF Strength'},
+            {'driver' : 'GV3', 'value': 0,  'uom': 151, 'name': 'Last Update Time'},
+            {'driver' : 'ST',  'value': 99, 'uom': 25,  'name': 'Valve State'},
             ]
         self.apply_profile_driver_names()
 
@@ -87,27 +87,34 @@ class udiNetatmoEnergyValve(udi_interface.Node):
         
     def updateISYdrivers(self):
         logging.debug('updateISYdrivers')
-
-        #data = self.myNetatmo.get_module_data(self.module)
         logging.debug('Valve module data:')
         if self.node is not None:
             if self.myNetatmo.get_valve_online(self.home_id, self.valve_id):
-                self.node.setDriver('ST',1)
+                self.node.setDriver('ST', 1)
+                valid_data = False
+
                 bat_level = self.myNetatmo.get_valve_bat_level(self.home_id, self.valve_id)
                 if bat_level is not None:
-                    self.node.setDriver('GV2', round(bat_level/1000, 2), True, True, 72)
-                else:
-                    self.node.setDriver('GV2', 99, True, False, 25 )
-                self.node.setDriver('GV0', self.battery2ISY(self.myNetatmo.get_valve_bat_state(self.home_id, self.valve_id)))
+                    self.node.setDriver('GV2', round(bat_level / 1000, 2), True, True, 72)
+                    valid_data = True
+
+                bat_state = self.myNetatmo.get_valve_bat_state(self.home_id, self.valve_id)
+                if bat_state is not None:
+                    bat_val = self.battery2ISY(bat_state)
+                    if bat_val != 99:
+                        self.node.setDriver('GV0', bat_val)
+                        valid_data = True
+
                 rf_strength = self.myNetatmo.get_valve_rf_strength(self.home_id, self.valve_id)
                 if rf_strength is not None:
                     self.node.setDriver('GV1', int(-rf_strength), True, True, 131)
-                else:
-                    self.node.setDriver('GV1', 99, True, False, 25 )
+                    valid_data = True
+
+                if valid_data:
+                    last_ts = self.myNetatmo.get_last_update_time(self.home_id)
+                    if last_ts is not None:
+                        self.node.setDriver('GV3', int(last_ts), True, True, 151)
             else:
-                self.node.setDriver('GV2', 99, True, False, 25 )
-                self.node.setDriver('GV0', 99)
-                self.node.setDriver('GV1', 99, True, False, 25 )
                 self.node.setDriver('ST', 0)
                 
 
