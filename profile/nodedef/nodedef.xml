@@ -3,6 +3,9 @@
     <editors />
     <sts>
       <st id="ST" editor="CONNECT" />
+      <st id="GV28" editor="UNIXTIME" />
+      <st id="GV29" editor="STREAMSYNC" />
+      <st id="GV30" editor="TESTCON" />
     </sts>
     <cmds>
       <sends>
@@ -11,6 +14,7 @@
       </sends>
       <accepts>
         <cmd id="UPDATE" /> 
+        <cmd id="TESTCON" />
       </accepts>
     </cmds>
   </nodeDef>

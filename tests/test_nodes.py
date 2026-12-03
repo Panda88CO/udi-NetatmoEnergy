@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import unittest
 from unittest.mock import patch
 
@@ -25,9 +26,9 @@ class TestNodesAndLifecycle(unittest.TestCase):
 
     def _FakeApi(self, method, url, body=None):
         if url.startswith("/homesdata"):
-            return SAMPLE_HOMESDATA
+            return copy.deepcopy(SAMPLE_HOMESDATA)
         if url.startswith("/homestatus"):
-            return SAMPLE_HOMESTATUS
+            return copy.deepcopy(SAMPLE_HOMESTATUS)
         return {"status": "ok"}
 
     def test_dynamic_profile_and_nodes_loaded_only_after_configdone(self):
@@ -55,26 +56,25 @@ class TestNodesAndLifecycle(unittest.TestCase):
             [nd["id"] for nd in published_payload["nodedefs"]],
             ["CONTROLLER", "ROOM", "VALVE"],
         )
-        self.assertIsNotNone( self.poly.getNode("controller"))
+        self.assertIsNotNone(self.poly.getNode("controller"))
         self.assertEqual(
             self.poly.lifecycle_events,
             [
+                ("setCustomParamsDoc", None),
                 ("updateJsonProfile", ["CONTROLLER", "ROOM", "VALVE"]),
                 ("addNode", "controller"),
             ],
         )
 
         # Changing TEMP_UNIT via customParamsHandler after CONFIGDONE updates the dynamic profile
-        ctrl.customParamsHandler({"clientID": "id1", "clientSecret": "sec1", "TEMP_UNIT": "F"})
+        ctrl.customParamsHandler({"TEMP_UNIT": "F"})
         self.assertEqual(len(self.poly.json_profiles), 2)
         self.assertEqual(ctrl.temp_unit, 1)
 
     def test_full_startup_node_discovery_driver_updates_and_db_cleanup(self):
         with patch("time.sleep"):
             ctrl = NetatmoController(self.poly, "controller", "controller", "Netatmo Energy")
-            ctrl.myNetatmo.customParamsHandler({
-                "clientID": "id123",
-                "clientSecret": "sec123",
+            ctrl.customParamsHandler({
                 "TEMP_UNIT": "C",
                 "Main House": "1",  # string '1' as saved by PG3x UI
             })
@@ -82,7 +82,11 @@ class TestNodesAndLifecycle(unittest.TestCase):
             self.assertEqual(self.poly.lifecycle_events, [])
             ctrl.configDoneHandler()
 
-            with patch.object(ctrl.myNetatmo, "_callApi", side_effect=self._FakeApi):
+            with (
+                patch.object(ctrl.myNetatmo, "_callApi", side_effect=self._FakeApi),
+                patch.object(ctrl.myNetatmo, "testWebhook", side_effect=lambda b: ctrl.webhook({"event": "webhook-test"})),
+                patch.object(ctrl.myNetatmo, "add_webhook", return_value=True),
+            ):
                 ctrl.start()
 
                 room_node = self.poly.getNode("room1112223334")
@@ -97,18 +101,22 @@ class TestNodesAndLifecycle(unittest.TestCase):
                 self.assertEqual(valve_node.id, "VALVE")
                 self.assertTrue(valve_node.node_ready)
 
-        # Verify strict lifecycle order: dynamic profile first, then controller, room, valve, then stale cleanup
+        # Verify strict lifecycle order: config doc & profile first, then controller, webhookStart, room, valve, then stale cleanup
         self.assertEqual(
             self.poly.lifecycle_events,
             [
+                ("setCustomParamsDoc", None),
                 ("updateJsonProfile", ["CONTROLLER", "ROOM", "VALVE"]),
                 ("addNode", "controller"),
+                ("webhookStart", {"name": "NetatmoEnergy"}),
                 ("addNode", "room1112223334"),
                 ("addNode", "090000000202"),
                 ("delNode", "room9999999999"),
                 ("delNode", "090000009999"),
             ],
         )
+        self.assertEqual(ctrl.driver_values["GV30"]["value"], 2)
+        self.assertEqual(ctrl.driver_values["GV29"]["value"], 1)
 
         # Verify stale room and orphaned valve were both deleted
         self.assertIn("room9999999999", self.poly.deleted_nodes)
@@ -135,18 +143,21 @@ class TestNodesAndLifecycle(unittest.TestCase):
         self.assertEqual(valve_node.driver_values["GV2"]["value"], 3.1)
         self.assertEqual(valve_node.driver_values["GV2"]["uom"], 72)
 
+        ctrl.stopHandler()
+        self.assertEqual(ctrl.driver_values["GV29"]["value"], 0)
+
     def test_room_commands_setpoint_and_opmode_and_stop_offline(self):
         with patch("time.sleep"):
             ctrl = NetatmoController(self.poly, "controller", "controller", "Netatmo Energy")
-            ctrl.myNetatmo.customParamsHandler({
-                "clientID": "id123",
-                "clientSecret": "sec123",
-                "TEMP_UNIT": "F",
-            })
+            ctrl.customParamsHandler({"TEMP_UNIT": "F"})
             ctrl.myNetatmo.customNsHandler("nsdata", {})
             ctrl.configDoneHandler()
 
-            with patch.object(ctrl.myNetatmo, "_callApi", side_effect=self._FakeApi):
+            with (
+                patch.object(ctrl.myNetatmo, "_callApi", side_effect=self._FakeApi),
+                patch.object(ctrl.myNetatmo, "testWebhook", side_effect=lambda b: ctrl.webhook({"event": "webhook-test"})),
+                patch.object(ctrl.myNetatmo, "add_webhook", return_value=True),
+            ):
                 ctrl.start()
                 room_node = self.poly.getNode("room1112223334")
                 room_node.start()
@@ -194,26 +205,25 @@ class TestNodesAndLifecycle(unittest.TestCase):
                 ctrl.systemPoll("shortPoll")
                 mock_status.assert_not_called()
 
-            ctrl.myNetatmo.customParamsHandler({
-                "clientID": "id123",
-                "clientSecret": "sec123",
-                "TEMP_UNIT": "C",
-            })
+            ctrl.customParamsHandler({"TEMP_UNIT": "C"})
             ctrl.myNetatmo.customNsHandler("nsdata", {})
             ctrl.configDoneHandler()
 
-            with patch.object(ctrl.myNetatmo, "_callApi", side_effect=self._FakeApi):
+            with (
+                patch.object(ctrl.myNetatmo, "_callApi", side_effect=self._FakeApi),
+                patch.object(ctrl.myNetatmo, "testWebhook", side_effect=lambda b: ctrl.webhook({"event": "webhook-test"})),
+                patch.object(ctrl.myNetatmo, "add_webhook", return_value=True),
+            ):
                 ctrl.start()
                 room_node = self.poly.getNode("room1112223334")
-                room_node.start()
                 valve_node = self.poly.getNode("090000000202")
-                valve_node.start()
 
                 # Test shortPoll and longPoll only poll enabled energy homes
                 with patch.object(ctrl.myNetatmo, "get_home_status", wraps=ctrl.myNetatmo.get_home_status) as spy_status:
                     ctrl.systemPoll("shortPoll")
                     spy_status.assert_called_once_with("home_energy_1")
                     self.assertEqual(ctrl.reported_cmds[-1], ("DON", 2))
+            ctrl.stopHandler()
 
             # Mark room and valve unreachable and verify offline driver fallback (99 / uom=25)
             ctrl.myNetatmo.energy_data["home_energy_1"]["rooms"]["1112223334"]["reachable"] = False
@@ -243,15 +253,15 @@ class TestNodesAndLifecycle(unittest.TestCase):
 
         with patch("time.sleep"), patch.object(self.poly, "addNode", side_effect=add_node_and_fire_start):
             ctrl = NetatmoController(self.poly, "controller", "controller", "Netatmo Energy")
-            ctrl.myNetatmo.customParamsHandler({
-                "clientID": "id123",
-                "clientSecret": "sec123",
-                "TEMP_UNIT": "C",
-            })
+            ctrl.customParamsHandler({"TEMP_UNIT": "C"})
             ctrl.myNetatmo.customNsHandler("nsdata", {})
             ctrl.configDoneHandler()
 
-            with patch.object(ctrl.myNetatmo, "_callApi", side_effect=self._FakeApi):
+            with (
+                patch.object(ctrl.myNetatmo, "_callApi", side_effect=self._FakeApi),
+                patch.object(ctrl.myNetatmo, "testWebhook", side_effect=lambda b: ctrl.webhook({"event": "webhook-test"})),
+                patch.object(ctrl.myNetatmo, "add_webhook", return_value=True),
+            ):
                 ctrl.start()
 
         valve_node = self.poly.getNode("090000000202")
@@ -260,6 +270,7 @@ class TestNodesAndLifecycle(unittest.TestCase):
         self.assertEqual(valve_node.driver_values["GV0"]["value"], 2)
         self.assertEqual(valve_node.driver_values["GV1"]["value"], -64)
         self.assertEqual(valve_node.driver_values["GV2"]["value"], 3.1)
+        ctrl.stopHandler()
 
 
 if __name__ == "__main__":

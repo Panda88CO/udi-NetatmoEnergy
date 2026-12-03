@@ -47,13 +47,15 @@ class MockOAuth:
     def __init__(self, polyglot):
         self.poly = polyglot
         self._oauth_settings = {}
+        self.oauthConfig = {}
         self._access_token = "mock-access-token"
 
     def customDataHandler(self, data):
         pass
 
     def customNsHandler(self, key, data):
-        pass
+        if key == "oauth" and isinstance(data, dict):
+            self.oauthConfig.update(data)
 
     def oauthHandler(self, token):
         pass
@@ -81,18 +83,33 @@ class MockPolyglot:
     CONFIGDONE = "CONFIGDONE"
     ADDNODEDONE = "ADDNODEDONE"
     POLL = "POLL"
+    WEBHOOK = "WEBHOOK"
 
-    def __init__(self, db_nodes=None):
+    def __init__(self, db_nodes=None, uuid="00:21:b9:02:74:8c", profile_num=16):
         self.Notices = MockCustom(self, "notices")
         self.subscriptions = []
         self._nodes = {}
         self._db_nodes = list(db_nodes or [])
+        self._config = {"uuid": uuid, "profileNum": profile_num}
         self.deleted_nodes = []
         self.json_profiles = []
         self.lifecycle_events = []
+        self.webhook_configs = []
+        self.custom_params_doc_calls = 0
         self.static_profile_updates = 0
         self.ready_called = 0
         self.stopped = False
+
+    def getConfig(self):
+        return dict(self._config)
+
+    def setCustomParamsDoc(self):
+        self.lifecycle_events.append(("setCustomParamsDoc", None))
+        self.custom_params_doc_calls += 1
+
+    def webhookStart(self, config=None):
+        self.lifecycle_events.append(("webhookStart", config))
+        self.webhook_configs.append(config)
 
     def subscribe(self, event, callback, address=None):
         self.subscriptions.append((event, callback, address))

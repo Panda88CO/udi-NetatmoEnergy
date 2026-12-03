@@ -67,4 +67,16 @@
         <range uom="25" subset="0,99" nls="ERROR" />
     </editor>
 
+    <editor id="UNIXTIME">
+        <range uom="151" min="0" max="2147483647" prec="0" />
+    </editor>
+
+    <editor id="STREAMSYNC">
+        <range uom="25" subset="0,1,98,99" nls="STREAMSYNC" />
+    </editor>
+
+    <editor id="TESTCON">
+        <range uom="25" subset="0,1,2,3,4,98,99" nls="TESTCON" />
+    </editor>
+
 </editors>

@@ -165,6 +165,43 @@ def _profile_editors(temp_unit: str = "C") -> list:
                 {"uom": "25", "subset": "0,99", "names": {"0": "No support", "99": "Unknown"}},
             ],
         },
+        {
+            "id": "UNIXTIME",
+            "ranges": [{"uom": "151", "min": 0, "max": 2147483647, "prec": 0}],
+        },
+        {
+            "id": "STREAMSYNC",
+            "ranges": [
+                {
+                    "uom": "25",
+                    "subset": "0,1,98,99",
+                    "names": {
+                        "0": "Disconnected",
+                        "1": "Connected",
+                        "98": "Error",
+                        "99": "Unknown",
+                    },
+                }
+            ],
+        },
+        {
+            "id": "TESTCON",
+            "ranges": [
+                {
+                    "uom": "25",
+                    "subset": "0,1,2,3,4,98,99",
+                    "names": {
+                        "0": "Idle",
+                        "1": "Testing...",
+                        "2": "Success",
+                        "3": "Timeout",
+                        "4": "Failure",
+                        "98": "Error",
+                        "99": "Unknown",
+                    },
+                }
+            ],
+        },
     ]
 
 
@@ -183,6 +220,9 @@ def _dynamic_profile_payload(temp_unit: str = "C") -> dict:
                 "icon": "EnergyMonitor",
                 "properties": [
                     {"id": "ST", "editor": "CONNECT", "name": "NodeServer State"},
+                    {"id": "GV28", "editor": "UNIXTIME", "name": "Last Update"},
+                    {"id": "GV29", "editor": "STREAMSYNC", "name": "Connection Status"},
+                    {"id": "GV30", "editor": "TESTCON", "name": "Webhook Test"},
                 ],
                 "cmds": {
                     "sends": [
@@ -191,6 +231,7 @@ def _dynamic_profile_payload(temp_unit: str = "C") -> dict:
                     ],
                     "accepts": [
                         {"id": "UPDATE", "name": "Force Update"},
+                        {"id": "TESTCON", "name": "Test Connection"},
                     ],
                 },
                 "links": {"ctl": [], "rsp": []},

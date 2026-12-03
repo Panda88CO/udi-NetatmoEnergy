@@ -89,22 +89,41 @@ class TestNetatmoCloudApi(unittest.TestCase):
         self.assertEqual(self.cloud.temp_unit, "F")
         self.assertNotIn("client", self.poly.Notices)
 
-    def test_custom_params_handler_sets_notice_when_missing(self):
+    def test_custom_params_handler_succeeds_without_user_credentials_and_does_not_expose_keys(self):
         self.cloud.customParamsHandler({})
-        self.assertFalse(self.cloud.customParamsDone())
-        self.assertIn("client", self.poly.Notices)
+        self.assertTrue(self.cloud.customParamsDone())
+        self.assertNotIn("clientID", self.cloud.customParameters)
+        self.assertNotIn("clientSecret", self.cloud.customParameters)
+        self.assertNotIn("client", self.poly.Notices)
         self.assertEqual(self.cloud.customParameters["TEMP_UNIT"], "C")
 
-    def test_custom_params_handler_rejects_default_pg3x_placeholders(self):
+    def test_custom_params_handler_deletes_default_pg3x_placeholders(self):
         self.cloud.customParamsHandler({
             "clientID": "Enter clientID",
             "clientSecret": "Enter clientSecret",
             "TEMP_UNIT": "C",
+            "WEBHOOK_URL": "https://legacy.example.com/hook",
         })
-        self.assertFalse(self.cloud.customParamsDone())
+        self.assertTrue(self.cloud.customParamsDone())
         self.assertIsNone(self.cloud.client_ID)
         self.assertIsNone(self.cloud.client_SECRET)
-        self.assertIn("client", self.poly.Notices)
+        self.assertNotIn("clientID", self.cloud.customParameters)
+        self.assertNotIn("clientSecret", self.cloud.customParameters)
+        self.assertNotIn("WEBHOOK_URL", self.cloud.customParameters)
+
+    def test_call_api_retries_transient_http_errors(self):
+        import requests
+
+        resp_503 = type("Resp", (), {"status_code": 503})()
+        resp_200 = type("Resp", (), {
+            "status_code": 200,
+            "raise_for_status": lambda self: None,
+            "json": lambda self: {"status": "ok"},
+        })()
+        with patch("time.sleep"), patch("requests.get", side_effect=[resp_503, resp_200]) as mock_get:
+            res = self.cloud._callApi("GET", "/homesdata")
+        self.assertEqual(res, {"status": "ok"})
+        self.assertEqual(mock_get.call_count, 2)
 
     def test_get_energy_homes_filters_only_energy_homes(self):
         with patch.object(self.cloud, "_callApi", return_value=SAMPLE_HOMESDATA):
@@ -156,10 +175,11 @@ class TestNetatmoCloudApi(unittest.TestCase):
     def test_call_api_passes_timeout_and_handles_request_exceptions(self):
         import requests
 
-        with patch("requests.get", side_effect=requests.exceptions.RequestException("Connection reset")) as mock_get:
+        with patch("time.sleep"), patch("requests.get", side_effect=requests.exceptions.RequestException("Connection reset")) as mock_get:
             res = self.cloud._callApi("GET", "/homesdata")
             self.assertIsNone(res)
-            mock_get.assert_called_once_with(
+            self.assertEqual(mock_get.call_count, 3)
+            mock_get.assert_called_with(
                 "https://api.netatmo.com/api/homesdata",
                 headers={"Authorization": "Bearer mock-access-token"},
                 timeout=15,

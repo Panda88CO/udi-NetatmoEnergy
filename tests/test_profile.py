@@ -80,6 +80,14 @@ class TestProfileSchema(unittest.TestCase):
                 self.assertIn(prop["editor"], editors_by_id)
                 self.assertTrue(prop.get("name"), f"Missing name for {nd_id}.{prop['id']}")
 
+        # Verify controller webhook drivers and TESTCON command
+        ctrl_props = {p["id"]: p for p in nodedefs_by_id["CONTROLLER"]["properties"]}
+        self.assertEqual(ctrl_props["GV28"]["editor"], "UNIXTIME")
+        self.assertEqual(ctrl_props["GV29"]["editor"], "STREAMSYNC")
+        self.assertEqual(ctrl_props["GV30"]["editor"], "TESTCON")
+        ctrl_cmds = {c["id"] for c in nodedefs_by_id["CONTROLLER"]["cmds"]["accepts"]}
+        self.assertIn("TESTCON", ctrl_cmds)
+
     def test_driver_names_loaded_from_profile_and_dynamic_fallback(self):
         for nd_id, expected_st in (
             ("CONTROLLER", "NodeServer State"),
@@ -90,6 +98,10 @@ class TestProfileSchema(unittest.TestCase):
             dynamic_names = lib._load_driver_names_from_dynamic_profile(nd_id)
             self.assertEqual(static_names, dynamic_names)
             self.assertEqual(static_names.get("ST"), expected_st)
+        ctrl_names = lib.get_driver_names_from_profile("CONTROLLER")
+        self.assertEqual(ctrl_names.get("GV28"), "Last Update")
+        self.assertEqual(ctrl_names.get("GV29"), "Connection Status")
+        self.assertEqual(ctrl_names.get("GV30"), "Webhook Test")
         self.assertEqual(lib.get_driver_names_from_profile("ROOM").get("GV3"), "Last Update Time")
 
 

@@ -2,7 +2,11 @@
 ND-CONTROLLER-NAME = Netatmo Energy System
 ND-CONTROLLER-ICON = EnergyMonitor
 ST-CTL-ST-NAME = NodeServer State
+ST-CTL-GV28-NAME = Last Update
+ST-CTL-GV29-NAME = Connection Status
+ST-CTL-GV30-NAME = Webhook Test
 CMD-CTL-UPDATE-NAME = Force Update 
+CMD-CTL-TESTCON-NAME = Test Connection
 
 ND-ROOM-NAME = Room
 ND-ROOM-ICON = Thermostat
@@ -56,3 +60,16 @@ BATTERY-3 = Medium
 BATTERY-4 = Low
 BATTERY-5 = Very Low
 BATTERY-99 = Unknown
+
+STREAMSYNC-0 = Disconnected
+STREAMSYNC-1 = Connected
+STREAMSYNC-98 = Error
+STREAMSYNC-99 = Unknown
+
+TESTCON-0 = Idle
+TESTCON-1 = Testing...
+TESTCON-2 = Success
+TESTCON-3 = Timeout
+TESTCON-4 = Failure
+TESTCON-98 = Error
+TESTCON-99 = Unknown
