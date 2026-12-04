@@ -108,13 +108,43 @@ class TestWebhooksAndSharedOAuth(unittest.TestCase):
             self.assertTrue(cloud.add_webhook())
         self.assertTrue(any("app_type=app_thermostat" in u for _, u in fallback_calls))
 
-        # 4. drop_webhook invokes DELETE /webhooks/v1/ and legacy endpoints
+        # 4. drop_webhook stops after successful DELETE /webhooks/v1/ without calling legacy /dropwebhook
+        drop_v1_calls = []
+        with patch.object(
+            cloud,
+            "_callApi",
+            side_effect=lambda m, u, body=None: (drop_v1_calls.append((m, u)) or {"status": "ok"}),
+        ):
+            self.assertTrue(cloud.drop_webhook())
+        self.assertEqual(drop_v1_calls, [("DELETE", "/webhooks/v1/")])
+
+        # 5. drop_webhook falls back to legacy /dropwebhook when DELETE /webhooks/v1/ returns None
         drop_calls = []
-        with patch.object(cloud, "_callApi", side_effect=lambda m, u, body=None: drop_calls.append((m, u))):
+        with patch.object(
+            cloud,
+            "_callApi",
+            side_effect=lambda m, u, body=None: drop_calls.append((m, u)) and None,
+        ):
             self.assertTrue(cloud.drop_webhook())
         self.assertIn(("DELETE", "/webhooks/v1/"), drop_calls)
         self.assertIn(("POST", "/dropwebhook"), drop_calls)
         self.assertIn(("POST", "/dropwebhook?app_type=app_thermostat"), drop_calls)
+
+        # 6. _callApi handles HTTP 406 on /dropwebhook gracefully
+        import requests
+
+        err_resp = type("Resp", (), {"status_code": 406})()
+        http_406 = requests.exceptions.HTTPError("406 Not Acceptable", response=err_resp)
+        resp_406 = type(
+            "Resp",
+            (),
+            {
+                "status_code": 406,
+                "raise_for_status": lambda self: (_ for _ in ()).throw(http_406),
+            },
+        )()
+        with patch("requests.post", return_value=resp_406):
+            self.assertIsNone(cloud._callApi("POST", "/dropwebhook"))
 
     def test_oauth_handler_re_registers_webhook_after_auth(self):
         cloud = NetatmoCloud(self.poly, "read_thermostat write_thermostat")

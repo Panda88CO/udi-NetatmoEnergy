@@ -131,6 +131,7 @@ class NetatmoOAuthBase(OAuth):
 
         self.homes_list = {}
         self.netatmo_systems = {}
+        self._webhook_lock = threading.RLock()
         logging.info("External service connectivity initialized...")
 
     @property
@@ -396,6 +397,11 @@ class NetatmoOAuthBase(OAuth):
                     return None
 
                 status_code = getattr(response, "status_code", None)
+                if status_code == 406 and "/dropwebhook" in completeUrl:
+                    logging.info(
+                        f"Call {method} {completeUrl} returned HTTP 406 (no legacy webhook to drop)"
+                    )
+                    return None
                 if status_code in retry_statuses and attempt < max_attempts:
                     delay = 1.5 * attempt
                     logging.warning(
@@ -426,6 +432,11 @@ class NetatmoOAuthBase(OAuth):
                         "code": 409,
                         "message": "already_registered",
                     }
+                if status_code == 406 and "/dropwebhook" in completeUrl:
+                    logging.info(
+                        f"Call {method} {completeUrl} returned HTTP 406 (no legacy webhook to drop)"
+                    )
+                    return None
                 if status_code in retry_statuses and attempt < max_attempts:
                     delay = 1.5 * attempt
                     logging.warning(
@@ -536,88 +547,97 @@ class NetatmoOAuthBase(OAuth):
         )
 
     def add_webhook(self, webhook_url=None, force=False) -> bool:
-        if webhook_url is None:
-            webhook_url = self.get_webhook_url()
-        logging.info(
-            f"[WEBHOOK CONFIG] add_webhook called for URL: {webhook_url} (force={force})"
-        )
-        if not webhook_url:
-            logging.error(
-                "[WEBHOOK CONFIG] No webhook URL available to register with Netatmo"
-            )
-            return False
-
-        if force:
+        with self._webhook_lock:
+            if webhook_url is None:
+                webhook_url = self.get_webhook_url()
             logging.info(
-                "[WEBHOOK CONFIG] Force re-registration requested; dropping previous webhooks first"
+                f"[WEBHOOK CONFIG] add_webhook called for URL: {webhook_url} (force={force})"
             )
-            self.drop_webhook()
-            time.sleep(1)
-        else:
-            try:
-                current_webhooks = self.get_webhooks()
-                if isinstance(current_webhooks, dict):
-                    body_list = current_webhooks.get("body", [])
-                    if isinstance(body_list, list):
-                        for wh in body_list:
-                            if isinstance(wh, dict) and wh.get("url") == webhook_url:
-                                logging.info(
-                                    f"[WEBHOOK CONFIG] Webhook URL {webhook_url} is already registered on Netatmo"
-                                )
-                                return True
-            except Exception as err:
-                logging.warning(
-                    f"[WEBHOOK CONFIG] Could not retrieve existing webhooks: {err}"
+            if not webhook_url:
+                logging.error(
+                    "[WEBHOOK CONFIG] No webhook URL available to register with Netatmo"
                 )
+                return False
 
-        # 1. Modern Netatmo endpoint: POST /webhooks/v1/
-        res_v1 = self._callApi("POST", "/webhooks/v1/", body={"url": webhook_url})
-        if self._is_webhook_success(res_v1):
-            logging.info(
-                f"[WEBHOOK CONFIG] Registered Netatmo webhook via POST /webhooks/v1/: {webhook_url}"
-            )
-            return True
-
-        # 2. Modern Netatmo replace endpoint: PUT /webhooks/v1/
-        res_put = self._callApi("PUT", "/webhooks/v1/", body={"url": webhook_url})
-        if self._is_webhook_success(res_put):
-            logging.info(
-                f"[WEBHOOK CONFIG] Registered Netatmo webhook via PUT /webhooks/v1/: {webhook_url}"
-            )
-            return True
-
-        # 3. Legacy /api/addwebhook fallback
-        encoded_url = urllib.parse.quote_plus(webhook_url)
-        res_default = self._callApi("POST", f"/addwebhook?url={encoded_url}")
-        if isinstance(res_default, dict) and res_default.get("status") == "ok":
-            logging.info(
-                f"[WEBHOOK CONFIG] Registered Netatmo webhook via /addwebhook: {webhook_url}"
-            )
-            return True
-
-        # 4. Product-specific app_type fallback if configured
-        if self.webhook_app_type:
-            res_app = self._callApi(
-                "POST", f"/addwebhook?url={encoded_url}&app_type={self.webhook_app_type}"
-            )
-            if isinstance(res_app, dict) and res_app.get("status") == "ok":
+            if force:
                 logging.info(
-                    f"[WEBHOOK CONFIG] Registered Netatmo webhook via app_type={self.webhook_app_type}: {webhook_url}"
+                    "[WEBHOOK CONFIG] Force re-registration requested; dropping previous webhooks first"
+                )
+                self.drop_webhook()
+                time.sleep(1)
+            else:
+                try:
+                    current_webhooks = self.get_webhooks()
+                    if isinstance(current_webhooks, dict):
+                        body_list = current_webhooks.get("body", [])
+                        if isinstance(body_list, list):
+                            for wh in body_list:
+                                if isinstance(wh, dict) and wh.get("url") == webhook_url:
+                                    logging.info(
+                                        f"[WEBHOOK CONFIG] Webhook URL {webhook_url} is already registered on Netatmo"
+                                    )
+                                    return True
+                except Exception as err:
+                    logging.warning(
+                        f"[WEBHOOK CONFIG] Could not retrieve existing webhooks: {err}"
+                    )
+
+            # 1. Modern Netatmo endpoint: POST /webhooks/v1/
+            res_v1 = self._callApi("POST", "/webhooks/v1/", body={"url": webhook_url})
+            if self._is_webhook_success(res_v1):
+                logging.info(
+                    f"[WEBHOOK CONFIG] Registered Netatmo webhook via POST /webhooks/v1/: {webhook_url}"
                 )
                 return True
 
-        logging.warning(
-            "[WEBHOOK CONFIG] All webhook registration attempts failed or returned unexpected response"
-        )
-        return False
+            # 2. Modern Netatmo replace endpoint: PUT /webhooks/v1/
+            res_put = self._callApi("PUT", "/webhooks/v1/", body={"url": webhook_url})
+            if self._is_webhook_success(res_put):
+                logging.info(
+                    f"[WEBHOOK CONFIG] Registered Netatmo webhook via PUT /webhooks/v1/: {webhook_url}"
+                )
+                return True
+
+            # 3. Legacy /api/addwebhook fallback
+            encoded_url = urllib.parse.quote_plus(webhook_url)
+            res_default = self._callApi("POST", f"/addwebhook?url={encoded_url}")
+            if isinstance(res_default, dict) and res_default.get("status") == "ok":
+                logging.info(
+                    f"[WEBHOOK CONFIG] Registered Netatmo webhook via /addwebhook: {webhook_url}"
+                )
+                return True
+
+            # 4. Product-specific app_type fallback if configured
+            if self.webhook_app_type:
+                res_app = self._callApi(
+                    "POST", f"/addwebhook?url={encoded_url}&app_type={self.webhook_app_type}"
+                )
+                if isinstance(res_app, dict) and res_app.get("status") == "ok":
+                    logging.info(
+                        f"[WEBHOOK CONFIG] Registered Netatmo webhook via app_type={self.webhook_app_type}: {webhook_url}"
+                    )
+                    return True
+
+            logging.warning(
+                "[WEBHOOK CONFIG] All webhook registration attempts failed or returned unexpected response"
+            )
+            return False
 
     def drop_webhook(self) -> bool:
-        logging.info("[WEBHOOK CONFIG] drop_webhook called")
-        self._callApi("DELETE", "/webhooks/v1/")
-        self._callApi("POST", "/dropwebhook")
-        if self.webhook_app_type:
-            self._callApi("POST", f"/dropwebhook?app_type={self.webhook_app_type}")
-        return True
+        with self._webhook_lock:
+            logging.info("[WEBHOOK CONFIG] drop_webhook called")
+            res_v1 = self._callApi("DELETE", "/webhooks/v1/")
+            if self._is_webhook_success(res_v1):
+                logging.info(
+                    "[WEBHOOK CONFIG] Dropped Netatmo webhook via DELETE /webhooks/v1/"
+                )
+                return True
+            res_legacy = self._callApi("POST", "/dropwebhook")
+            if isinstance(res_legacy, dict) and res_legacy.get("status") == "ok":
+                return True
+            if self.webhook_app_type:
+                self._callApi("POST", f"/dropwebhook?app_type={self.webhook_app_type}")
+            return True
 
     def process_homes_data(self, net_system):
         homes_list = {}

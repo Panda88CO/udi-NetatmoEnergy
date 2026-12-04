@@ -171,6 +171,8 @@ class MockPolyglot:
         return clean[:14]
 
     def updateJsonProfile(self, payload, options=None):
+        if isinstance(payload, dict):
+            payload["requestId"] = "mock-req-id"
         self.lifecycle_events.append(("updateJsonProfile", [nd["id"] for nd in payload.get("nodedefs", [])]))
         self.json_profiles.append((payload, options))
 
