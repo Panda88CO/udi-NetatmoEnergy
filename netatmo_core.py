@@ -672,7 +672,7 @@ class NetatmoWebhookControllerMixin:
                 self.webhookTimer.cancel()
                 self.webhookTimer = None
             self.webhookSuccess = "Unknown"
-            self.node.setDriver("GV30", 1, True, True)
+            self.node.setDriver("GV30", 1, True, False)
 
             if hasattr(self.myNetatmo, "authendicated") and self.myNetatmo.authendicated():
                 current = self.myNetatmo.get_webhooks()
@@ -693,7 +693,7 @@ class NetatmoWebhookControllerMixin:
                 self.webhookTimer.start()
         except Exception as err:
             logging.error(f"Error in webhook_test: {err}")
-            self.node.setDriver("GV30", 4, True, True)
+            self.node.setDriver("GV30", 4, True, False)
             self.webhookSuccess = "Failure"
 
     def webhookTimeout(self):
@@ -702,7 +702,7 @@ class NetatmoWebhookControllerMixin:
         logging.error(
             "Webhook test timed out - Please verify your setup for receiving webhook events."
         )
-        self.node.setDriver("GV30", 3, True, True)
+        self.node.setDriver("GV30", 3, True, False)
         self.webhookSuccess = "Timeout"
 
     def activate(self):
@@ -710,10 +710,10 @@ class NetatmoWebhookControllerMixin:
         if self.webhookTimer is not None:
             self.webhookTimer.cancel()
             self.webhookTimer = None
-        self.node.setDriver("GV30", 2, True, True)
+        self.node.setDriver("GV30", 2, True, False)
         self.webhookSuccess = "Success"
         if self.webhook_registered:
-            self.node.setDriver("GV29", 1, True, True)
+            self.node.setDriver("GV29", 1, True, False)
         if "webhook" in self.poly.Notices:
             self.poly.Notices.delete("webhook")
 

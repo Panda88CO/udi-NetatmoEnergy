@@ -130,7 +130,7 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
                 'Webhook test failed - enable PG3 Remote Connection at https://my.isy.io '
                 '(Select Tool | PG3 | Remote connection) for real-time updates'
             )
-            self.node.setDriver('GV29', 0, True, True)
+            self.node.setDriver('GV29', 0, True, False)
         elif 'webhook' in self.poly.Notices:
             self.poly.Notices.delete('webhook')
 
@@ -160,7 +160,7 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
                 if self.home_ids:
                     break
         if self.home_ids:
-            self.node.setDriver('ST', 1, True, True)
+            self.node.setDriver('ST', 1, True, False)
 
         for home_id in self.home_ids:
             logging.debug('home-id {}'.format(home_id))
@@ -191,7 +191,7 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
                 test_time += 1
 
         self.webhook_registered = self.myNetatmo.add_webhook()
-        self.node.setDriver('GV29', 1 if (self.webhook_registered and self.webhookSuccess == 'Success') else 0, True, True)
+        self.node.setDriver('GV29', 1 if (self.webhook_registered and self.webhookSuccess == 'Success') else 0, True, False)
 
         #update data
         any_valid = False
@@ -199,7 +199,7 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
             if self._has_valid_home_status(self.myNetatmo.get_home_status(home['id'])):
                 any_valid = True
         if any_valid:
-            self.node.setDriver('GV28', int(time.time()), True, True, 151)
+            self.node.setDriver('GV28', int(time.time()), True, False, 151)
         self.addNodes()
         self._start_webhook_worker()
 
@@ -314,12 +314,12 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
 
     def _handle_webhook_message(self, payload):
         logging.info(f'[WEBHOOK WORKER] Processing payload: {payload}')
-        self.node.setDriver('GV29', 1, True, True)
+        self.node.setDriver('GV29', 1, True, False)
         updated_homes = self.myNetatmo.process_webhook_data(payload)
         logging.info(f'[WEBHOOK WORKER] process_webhook_data returned updated homes: {updated_homes}')
         if self.nodeDefineDone and updated_homes:
             now_ts = int(time.time())
-            self.node.setDriver('GV28', now_ts, True, True, 151)
+            self.node.setDriver('GV28', now_ts, True, False, 151)
             for nde in self.poly.nodes():
                 if nde.address != 'controller':
                     nde_home = getattr(nde, 'home_id', None)
@@ -336,19 +336,19 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
                 if self._has_valid_home_status(self.myNetatmo.get_home_status(home['id'])):
                     any_valid = True
             if any_valid:
-                self.node.setDriver('GV28', int(time.time()), True, True, 151)
+                self.node.setDriver('GV28', int(time.time()), True, False, 151)
             self.update_ISY_data()
               
     def updateISYdrivers(self):
         try:
-            self.node.setDriver('ST', 1, True, True)
+            self.node.setDriver('ST', 1, True, False)
         except Exception:
             logging.error('eISY/Polisy appears offline')
-            self.node.setDriver('ST', 0, True, True)
+            self.node.setDriver('ST', 0, True, False)
 
     def setOffline(self):
         if self.node is not None:
-            self.node.setDriver('ST', 0, True, True)
+            self.node.setDriver('ST', 0, True, False)
 
 
     def systemPoll (self, polltype):
@@ -365,14 +365,14 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
                         self.webhook_test()
                     if not self.webhook_registered:
                         self.webhook_registered = self.myNetatmo.add_webhook()
-                    self.node.setDriver('GV29', 1 if (self.webhook_registered and self.webhookSuccess == 'Success') else 0, True, True)
+                    self.node.setDriver('GV29', 1 if (self.webhook_registered and self.webhookSuccess == 'Success') else 0, True, False)
                     self.myNetatmo.get_homes_info()
                     any_valid = False
                     for home in self.home_list:
                         if self._has_valid_home_status(self.myNetatmo.get_home_status(home['id'])):
                             any_valid = True
                     if any_valid:
-                        self.node.setDriver('GV28', int(time.time()), True, True, 151)
+                        self.node.setDriver('GV28', int(time.time()), True, False, 151)
 
                     for nde in nodes:
                         if nde.address != 'controller':   # but not the setup node
@@ -386,7 +386,7 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
                         if self._has_valid_home_status(self.myNetatmo.get_home_status(home['id'])):
                             any_valid = True
                     if any_valid:
-                        self.node.setDriver('GV28', int(time.time()), True, True, 151)
+                        self.node.setDriver('GV28', int(time.time()), True, False, 151)
                     for nde in nodes:
                         if nde.address != 'controller':   # but not the setup node
                             logging.debug('updating node {} data'.format(nde))
@@ -399,7 +399,7 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
     def stopHandler(self):
         self._stop_webhook_worker()
         if self.node is not None:
-            self.node.setDriver('GV29', 0, True, True)
+            self.node.setDriver('GV29', 0, True, False)
         # Set nodes offline
         for node in self.poly.nodes():
             if hasattr(node, 'setOffline'):

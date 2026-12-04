@@ -129,11 +129,6 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
 
    
         
-    def _sync_temp_driver_uom(self, temp_uom: int) -> None:
-        for drv in self.drivers:
-            if isinstance(drv, dict) and drv.get('driver') in ('CLITEMP', 'CLISPH'):
-                drv['uom'] = temp_uom
-
     def updateISYdrivers(self):
         logging.debug('updateISYdrivers')
         if self.node is not None:
@@ -142,7 +137,6 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
                 valid_data = False
                 is_fahrenheit = self.convert_temp_unit(self.myNetatmo.temp_unit) == 1
                 temp_uom = 17 if is_fahrenheit else 4
-                self._sync_temp_driver_uom(temp_uom)
                 logging.debug('TempUnit = {} ({})'.format(self.myNetatmo.temp_unit, temp_uom))
                 room_temp = self.myNetatmo.get_room_temp(self.home_id, self.room_id)
                 sp_temp = self.myNetatmo.get_room_setpoint_temp(self.home_id, self.room_id)
@@ -186,7 +180,7 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
                 if valid_data:
                     last_ts = self.myNetatmo.get_last_update_time(self.home_id)
                     if last_ts is not None:
-                        self.node.setDriver('GV3', int(last_ts), True, True, 151)
+                        self.node.setDriver('GV3', int(last_ts), True, False, 151)
             else:
                 self.node.setDriver('ST', 0)
 

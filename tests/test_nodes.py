@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import copy
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -294,6 +296,70 @@ class TestNodesAndLifecycle(unittest.TestCase):
         self.assertEqual(valve_node.driver_values["GV1"]["value"], -64)
         self.assertEqual(valve_node.driver_values["GV2"]["value"], 3.1)
         ctrl.stopHandler()
+
+    def test_drivers_only_publish_when_values_change(self):
+        with patch("time.sleep"):
+            ctrl = NetatmoController(self.poly, "controller", "controller", "Netatmo Energy")
+            ctrl.customParamsHandler({"TEMP_UNIT": "C"})
+            ctrl.myNetatmo.customNsHandler("nsdata", {})
+            ctrl.configDoneHandler()
+
+            with (
+                patch.object(ctrl.myNetatmo, "_callApi", side_effect=self._FakeApi),
+                patch.object(ctrl.myNetatmo, "testWebhook", side_effect=lambda b: ctrl.webhook({"event": "webhook-test"})),
+                patch.object(ctrl.myNetatmo, "add_webhook", return_value=True),
+            ):
+                ctrl.start()
+
+            room_node = self.poly.getNode("room1112223334")
+            valve_node = self.poly.getNode("090000000202")
+
+            # Repeat updates with identical data must publish zero changes
+            ctrl.driver_publish_log.clear()
+            room_node.driver_publish_log.clear()
+            valve_node.driver_publish_log.clear()
+
+            ctrl.updateISYdrivers()
+            room_node.updateISYdrivers()
+            valve_node.updateISYdrivers()
+            self.assertEqual(ctrl.driver_publish_log, [])
+            self.assertEqual(room_node.driver_publish_log, [])
+            self.assertEqual(valve_node.driver_publish_log, [])
+
+            # Change only one field per node + timestamp and verify only changed drivers publish
+            ctrl.myNetatmo.energy_data["home_energy_1"]["meas_time"] = 1730000500
+            ctrl.myNetatmo.energy_data["home_energy_1"]["rooms"]["1112223334"]["therm_measured_temperature"] = 21.5
+            ctrl.myNetatmo.energy_data["home_energy_1"]["modules"]["09:00:00:00:02:02"]["rf_strength"] = 70
+            room_node.updateISYdrivers()
+            valve_node.updateISYdrivers()
+
+            self.assertEqual(
+                room_node.driver_publish_log,
+                [("CLITEMP", 21.5, 4), ("GV3", 1730000500, 151)],
+            )
+            self.assertEqual(
+                valve_node.driver_publish_log,
+                [("GV1", -70, 131), ("GV3", 1730000500, 151)],
+            )
+            ctrl.stopHandler()
+
+        # Static AST verification: ensure no setDriver call passes force=True (4th positional arg or keyword)
+        root = Path(__file__).resolve().parent.parent
+        for py_name in ("netatmo_core.py", "udiNetatmoEnergy.py", "udiNetatmoEnergyRoom.py", "udiNetatmoEnergyValve.py", "udiNetatmoLib.py"):
+            tree = ast.parse((root / py_name).read_text(encoding="utf-8"), filename=py_name)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "setDriver":
+                    if len(node.args) >= 4:
+                        self.assertFalse(
+                            isinstance(node.args[3], ast.Constant) and node.args[3].value is True,
+                            f"{py_name}:{node.lineno} passes force=True positionally to setDriver",
+                        )
+                    for kw in node.keywords:
+                        if kw.arg == "force":
+                            self.assertFalse(
+                                isinstance(kw.value, ast.Constant) and kw.value.value is True,
+                                f"{py_name}:{node.lineno} passes force=True keyword to setDriver",
+                            )
 
 
 if __name__ == "__main__":

@@ -29,15 +29,37 @@ class MockNode:
         self.address = address
         self.name = name
         self.driver_values = {}
+        self.driver_publish_log = []
         self.reported_cmds = []
 
     def setDriver(self, driver, value, report=True, force=False, uom=None):
+        existing = self.driver_values.get(driver)
+        if existing is not None:
+            prev_val = existing["value"]
+            prev_uom = existing["uom"]
+        else:
+            initial = next(
+                (
+                    d
+                    for d in getattr(self, "drivers", [])
+                    if isinstance(d, dict) and d.get("driver") == driver
+                ),
+                None,
+            )
+            prev_val = initial.get("value") if initial else None
+            prev_uom = initial.get("uom") if initial else None
+
+        target_uom = uom if uom is not None else prev_uom
+        changed = existing is None or prev_val != value or prev_uom != target_uom
+
         self.driver_values[driver] = {
             "value": value,
             "report": report,
             "force": force,
-            "uom": uom,
+            "uom": target_uom,
         }
+        if report and (force or changed):
+            self.driver_publish_log.append((driver, value, target_uom))
 
     def reportCmd(self, cmd, value=None):
         self.reported_cmds.append((cmd, value))

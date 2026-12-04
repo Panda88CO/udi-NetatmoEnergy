@@ -95,7 +95,7 @@ class udiNetatmoEnergyValve(udi_interface.Node):
 
                 bat_level = self.myNetatmo.get_valve_bat_level(self.home_id, self.valve_id)
                 if bat_level is not None:
-                    self.node.setDriver('GV2', round(bat_level / 1000, 2), True, True, 72)
+                    self.node.setDriver('GV2', round(bat_level / 1000, 2), True, False, 72)
                     valid_data = True
 
                 bat_state = self.myNetatmo.get_valve_bat_state(self.home_id, self.valve_id)
@@ -107,13 +107,13 @@ class udiNetatmoEnergyValve(udi_interface.Node):
 
                 rf_strength = self.myNetatmo.get_valve_rf_strength(self.home_id, self.valve_id)
                 if rf_strength is not None:
-                    self.node.setDriver('GV1', int(-rf_strength), True, True, 131)
+                    self.node.setDriver('GV1', int(-rf_strength), True, False, 131)
                     valid_data = True
 
                 if valid_data:
                     last_ts = self.myNetatmo.get_last_update_time(self.home_id)
                     if last_ts is not None:
-                        self.node.setDriver('GV3', int(last_ts), True, True, 151)
+                        self.node.setDriver('GV3', int(last_ts), True, False, 151)
             else:
                 self.node.setDriver('ST', 0)
                 
