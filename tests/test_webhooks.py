@@ -250,6 +250,207 @@ class TestWebhooksAndSharedOAuth(unittest.TestCase):
                 self.assertEqual(room_node.driver_values["CLIMD"]["value"], 0)
             ctrl.stopHandler()
 
+    def test_webhook_extra_params_updates_only_changed_node(self):
+        multi_homesdata = {
+            "status": "ok",
+            "body": {
+                "homes": [
+                    {
+                        "id": "home_energy_1",
+                        "name": "Main House",
+                        "modules": [
+                            {"id": "70:ee:50:00:01:01", "type": "NAPlug", "name": "Relay"},
+                            {"id": "09:00:00:00:02:02", "type": "NRV", "name": "Living Valve", "room_id": "1112223334"},
+                            {"id": "09:00:00:00:03:03", "type": "NRV", "name": "Bed Valve", "room_id": "5556667778"},
+                        ],
+                        "rooms": [
+                            {"id": "1112223334", "name": "Living Room", "module_ids": ["09:00:00:00:02:02"]},
+                            {"id": "5556667778", "name": "Master Bedroom", "module_ids": ["09:00:00:00:03:03"]},
+                        ],
+                    }
+                ]
+            },
+        }
+        multi_homestatus = {
+            "status": "ok",
+            "time_server": 1730000100,
+            "body": {
+                "home": {
+                    "id": "home_energy_1",
+                    "modules": [
+                        {
+                            "id": "09:00:00:00:02:02",
+                            "type": "NRV",
+                            "reachable": True,
+                            "battery_state": "high",
+                            "battery_level": 3100,
+                            "rf_strength": 64,
+                        },
+                        {
+                            "id": "09:00:00:00:03:03",
+                            "type": "NRV",
+                            "reachable": True,
+                            "battery_state": "full",
+                            "battery_level": 3050,
+                            "rf_strength": 55,
+                        },
+                    ],
+                    "rooms": [
+                        {
+                            "id": "1112223334",
+                            "reachable": True,
+                            "therm_measured_temperature": 20.5,
+                            "therm_setpoint_temperature": 21.0,
+                            "therm_setpoint_mode": "schedule",
+                            "heating_power_request": 45,
+                            "open_window": False,
+                            "anticipating": True,
+                        },
+                        {
+                            "id": "5556667778",
+                            "reachable": True,
+                            "therm_measured_temperature": 15.0,
+                            "therm_setpoint_temperature": 7.0,
+                            "therm_setpoint_mode": "away",
+                            "heating_power_request": 0,
+                            "open_window": False,
+                            "anticipating": False,
+                        },
+                    ],
+                }
+            },
+        }
+
+        def fake_multi_api(method, url, body=None):
+            if url.startswith("/homesdata"):
+                return copy.deepcopy(multi_homesdata)
+            if url.startswith("/homestatus"):
+                return copy.deepcopy(multi_homestatus)
+            return {"status": "ok"}
+
+        with patch("time.sleep"):
+            ctrl = NetatmoController(self.poly, "controller", "controller", "Netatmo Energy")
+            ctrl.customParamsHandler({"TEMP_UNIT": "C", "Main House": "1"})
+            ctrl.myNetatmo.customNsHandler("nsdata", {})
+            ctrl.configDoneHandler()
+
+            with (
+                patch.object(ctrl.myNetatmo, "_callApi", side_effect=fake_multi_api),
+                patch.object(ctrl.myNetatmo, "testWebhook", side_effect=lambda b: ctrl.webhook({"event": "webhook-test"})),
+                patch.object(ctrl.myNetatmo, "add_webhook", return_value=True),
+            ):
+                ctrl.start()
+
+            living_room = self.poly.getNode("room1112223334")
+            master_room = self.poly.getNode("room5556667778")
+            living_valve = self.poly.getNode("090000000202")
+            master_valve = self.poly.getNode("090000000303")
+
+            for n in (living_room, master_room, living_valve, master_valve):
+                n.driver_publish_log.clear()
+
+            # 1. Exact live Netatmo temperature_variation_event payload with extra_params
+            with (
+                patch.object(ctrl.myNetatmo, "_callApi", side_effect=fake_multi_api) as spy_api,
+                patch.object(living_room, "updateISYdrivers", wraps=living_room.updateISYdrivers) as spy_living,
+                patch.object(master_room, "updateISYdrivers", wraps=master_room.updateISYdrivers) as spy_master,
+                patch.object(living_valve, "updateISYdrivers", wraps=living_valve.updateISYdrivers) as spy_lv,
+                patch.object(master_valve, "updateISYdrivers", wraps=master_valve.updateISYdrivers) as spy_mv,
+            ):
+                ctrl._handle_webhook_message({
+                    "extra_params": {
+                        "device_type": "NAPlug",
+                        "event_type": "temperature_variation_event",
+                        "room_id": "5556667778",
+                        "setpoint": 7,
+                        "temperature": 14.8,
+                        "ts": 1730000555,
+                    },
+                    "push_type": "device_event",
+                    "user_id": "user1",
+                    "device_id": "70:ee:50:00:01:01",
+                    "home_id": "home_energy_1",
+                    "home_name": "Main House",
+                })
+                spy_api.assert_not_called()
+                spy_master.assert_called_once()
+                spy_living.assert_not_called()
+                spy_lv.assert_not_called()
+                spy_mv.assert_not_called()
+
+            self.assertEqual(master_room.driver_values["CLITEMP"]["value"], 14.8)
+            self.assertEqual(master_room.driver_values["CLISPH"]["value"], 7.0)
+            self.assertEqual(master_room.driver_values["GV3"]["value"], 1730000555)
+            self.assertEqual(
+                master_room.driver_publish_log,
+                [("CLITEMP", 14.8, 4), ("GV3", 1730000555, 151)],
+            )
+            self.assertEqual(living_room.driver_publish_log, [])
+            self.assertEqual(living_valve.driver_publish_log, [])
+            self.assertEqual(master_valve.driver_publish_log, [])
+            self.assertEqual(living_room.driver_values["GV3"]["value"], 1730000100)
+            self.assertEqual(master_valve.driver_values["GV3"]["value"], 1730000100)
+
+            # 2. Fallback /homestatus webhook when only 1 room changed updates ONLY that room
+            master_room.driver_publish_log.clear()
+            multi_homestatus["time_server"] = 1730000777
+            multi_homestatus["body"]["home"]["rooms"][0]["therm_measured_temperature"] = 20.8
+            multi_homestatus["body"]["home"]["rooms"][1]["therm_measured_temperature"] = 14.8
+            with (
+                patch.object(ctrl.myNetatmo, "_callApi", side_effect=fake_multi_api) as spy_api,
+                patch.object(living_room, "updateISYdrivers", wraps=living_room.updateISYdrivers) as spy_living,
+                patch.object(master_room, "updateISYdrivers", wraps=master_room.updateISYdrivers) as spy_master,
+                patch.object(living_valve, "updateISYdrivers", wraps=living_valve.updateISYdrivers) as spy_lv,
+                patch.object(master_valve, "updateISYdrivers", wraps=master_valve.updateISYdrivers) as spy_mv,
+            ):
+                ctrl._handle_webhook_message({
+                    "extra_params": {
+                        "device_type": "NAPlug",
+                        "event_type": "connection_event",
+                        "ts": 1730000777,
+                    },
+                    "push_type": "device_event",
+                    "device_id": "70:ee:50:00:01:01",
+                    "home_id": "home_energy_1",
+                })
+                spy_api.assert_called_once_with("GET", "/homestatus?home_id=home_energy_1")
+                spy_living.assert_called_once()
+                spy_master.assert_not_called()
+                spy_lv.assert_not_called()
+                spy_mv.assert_not_called()
+
+            self.assertEqual(living_room.driver_values["CLITEMP"]["value"], 20.8)
+            self.assertEqual(living_room.driver_values["GV3"]["value"], 1730000777)
+            self.assertEqual(master_room.driver_values["GV3"]["value"], 1730000555)
+            self.assertEqual(master_room.driver_publish_log, [])
+
+            # 3. Fallback /homestatus webhook with NO changed values updates zero nodes
+            living_room.driver_publish_log.clear()
+            multi_homestatus["time_server"] = 1730000888
+            with (
+                patch.object(ctrl.myNetatmo, "_callApi", side_effect=fake_multi_api),
+                patch.object(living_room, "updateISYdrivers", wraps=living_room.updateISYdrivers) as spy_living,
+                patch.object(master_room, "updateISYdrivers", wraps=master_room.updateISYdrivers) as spy_master,
+                patch.object(living_valve, "updateISYdrivers", wraps=living_valve.updateISYdrivers) as spy_lv,
+                patch.object(master_valve, "updateISYdrivers", wraps=master_valve.updateISYdrivers) as spy_mv,
+            ):
+                ctrl._handle_webhook_message({
+                    "extra_params": {
+                        "device_type": "NAPlug",
+                        "event_type": "connection_event",
+                        "ts": 1730000888,
+                    },
+                    "push_type": "device_event",
+                    "device_id": "70:ee:50:00:01:01",
+                    "home_id": "home_energy_1",
+                })
+                spy_living.assert_not_called()
+                spy_master.assert_not_called()
+                spy_lv.assert_not_called()
+                spy_mv.assert_not_called()
+            self.assertEqual(living_room.driver_values["GV3"]["value"], 1730000777)
+            ctrl.stopHandler()
+
 
 if __name__ == "__main__":
     unittest.main()

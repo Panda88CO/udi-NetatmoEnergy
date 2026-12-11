@@ -178,7 +178,7 @@ class udiNetatmoEnergyRoom(udi_interface.Node):
                     valid_data = True
 
                 if valid_data:
-                    last_ts = self.myNetatmo.get_last_update_time(self.home_id)
+                    last_ts = self.myNetatmo.get_last_update_time(self.home_id, room_id=self.room_id)
                     if last_ts is not None:
                         self.node.setDriver('GV3', int(last_ts), True, False, 151)
             else:

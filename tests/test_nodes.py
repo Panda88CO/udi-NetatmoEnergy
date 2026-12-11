@@ -328,7 +328,9 @@ class TestNodesAndLifecycle(unittest.TestCase):
 
             # Change only one field per node + timestamp and verify only changed drivers publish
             ctrl.myNetatmo.energy_data["home_energy_1"]["meas_time"] = 1730000500
+            ctrl.myNetatmo.energy_data["home_energy_1"]["rooms"]["1112223334"]["meas_time"] = 1730000500
             ctrl.myNetatmo.energy_data["home_energy_1"]["rooms"]["1112223334"]["therm_measured_temperature"] = 21.5
+            ctrl.myNetatmo.energy_data["home_energy_1"]["modules"]["09:00:00:00:02:02"]["meas_time"] = 1730000500
             ctrl.myNetatmo.energy_data["home_energy_1"]["modules"]["09:00:00:00:02:02"]["rf_strength"] = 70
             room_node.updateISYdrivers()
             valve_node.updateISYdrivers()

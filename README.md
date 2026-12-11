@@ -53,6 +53,9 @@ Netatmo delivers real-time heating updates to your eISY/Polisy through the ISY P
 - **Long Poll (`longPoll`)**: Default is **3600 seconds (60 minutes)**. Refreshes OAuth tokens, verifies/re-registers webhooks if disconnected, refreshes home topology (`/homesdata`), and updates all room and valve drivers.
 
 ## Release Notes
+- **0.3.2**
+  - Parsed Netatmo `extra_params` webhook payloads (including `temperature_variation_event`) inline without redundant `/homestatus` API calls.
+  - Added per-node `meas_time` tracking and targeted webhook diffing so only the specific Room or Valve node(s) whose values changed are updated.
 - **0.3.1**
   - Switched profile editors to single-UOM definitions based on configured `TEMP_UNIT` (`uom=4` Celsius or `uom=17` Fahrenheit) and removed `uom=25` error/missing fallbacks on measurement drivers.
   - Added `GV3` (`Last Update Time`, `uom=151`) to `VALVE` nodes and restricted timestamp updates (`GV3` on Room/Valve, `GV28` on Controller) to only advance when valid data is received.

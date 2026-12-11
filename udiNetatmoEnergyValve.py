@@ -111,7 +111,7 @@ class udiNetatmoEnergyValve(udi_interface.Node):
                     valid_data = True
 
                 if valid_data:
-                    last_ts = self.myNetatmo.get_last_update_time(self.home_id)
+                    last_ts = self.myNetatmo.get_last_update_time(self.home_id, valve_id=self.valve_id)
                     if last_ts is not None:
                         self.node.setDriver('GV3', int(last_ts), True, False, 151)
             else:

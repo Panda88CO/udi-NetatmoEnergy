@@ -26,7 +26,7 @@ from netatmo_core import NetatmoWebhookControllerMixin
 from  udiNetatmoEnergyRoom import udiNetatmoEnergyRoom
 #from nodes.controller import Controller
 #from udi_interface import logging, Custom, Interface
-version = '0.3.1'
+version = '0.3.2'
 
 #polyglot = None
 #myNetatmo = None
@@ -316,17 +316,42 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
         logging.info(f'[WEBHOOK WORKER] Processing payload: {payload}')
         self.node.setDriver('GV29', 1, True, False)
         updated_homes = self.myNetatmo.process_webhook_data(payload)
-        logging.info(f'[WEBHOOK WORKER] process_webhook_data returned updated homes: {updated_homes}')
+        targets = getattr(self.myNetatmo, 'last_webhook_targets', None) or {}
+        target_rooms = targets.get('rooms', set())
+        target_modules = targets.get('modules', set())
+        target_homes = targets.get('homes', set())
+        no_specific_targets = not (target_rooms or target_modules or target_homes)
+        logging.info(
+            f'[WEBHOOK WORKER] process_webhook_data returned updated homes={updated_homes}, '
+            f'rooms={target_rooms}, modules={target_modules}'
+        )
         if self.nodeDefineDone and updated_homes:
             now_ts = int(time.time())
             self.node.setDriver('GV28', now_ts, True, False, 151)
             for nde in self.poly.nodes():
-                if nde.address != 'controller':
-                    nde_home = getattr(nde, 'home_id', None)
-                    if nde_home is None or nde_home in updated_homes:
-                        logging.info(f'[WEBHOOK WORKER] Updating ISY drivers for node {nde.address} ({nde.name})')
-                        nde.updateISYdrivers()
-            logging.info(f'[WEBHOOK WORKER] Finished updating ISY drivers for homes: {updated_homes}')
+                if nde.address == 'controller':
+                    continue
+                nde_home = getattr(nde, 'home_id', None)
+                if nde_home is not None and nde_home not in updated_homes:
+                    continue
+                if hasattr(nde, 'room_id'):
+                    should_update = (
+                        (nde_home, str(nde.room_id)) in target_rooms
+                        or nde_home in target_homes
+                        or no_specific_targets
+                    )
+                elif hasattr(nde, 'valve_id'):
+                    should_update = (
+                        (nde_home, str(nde.valve_id)) in target_modules
+                        or nde_home in target_homes
+                        or no_specific_targets
+                    )
+                else:
+                    should_update = True
+                if should_update:
+                    logging.info(f'[WEBHOOK WORKER] Updating ISY drivers for node {nde.address} ({nde.name})')
+                    nde.updateISYdrivers()
+            logging.info(f'[WEBHOOK WORKER] Finished updating targeted ISY drivers for homes: {updated_homes}')
 
     def update(self, command=None):
         self.updateISYdrivers()

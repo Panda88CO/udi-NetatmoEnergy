@@ -57,6 +57,8 @@ class NetatmoCloud(NetatmoOAuthBase):
 
         self.energy_data = {}
         self.energy_in_homes = {}
+        self.last_webhook_targets = {"homes": set(), "rooms": set(), "modules": set()}
+        self._last_status_changes = {"rooms": set(), "modules": set()}
         self.GW_modules = ["NAPlug", "OTH"]
         self.valves = ["NRV"]
         self.thermostat = ["NATherm1", "OTM", "BNS"]
@@ -127,7 +129,23 @@ class NetatmoCloud(NetatmoOAuthBase):
         logging.debug("execute_set_mode return: {} - {}".format(api_str, temp))
         return temp
 
-    def get_home_status(self, home_id):
+    _ROOM_TRACKED_KEYS = (
+        "reachable",
+        "therm_measured_temperature",
+        "therm_setpoint_temperature",
+        "therm_setpoint_mode",
+        "heating_power_request",
+        "open_window",
+        "anticipating",
+    )
+    _MODULE_TRACKED_KEYS = (
+        "reachable",
+        "battery_state",
+        "battery_level",
+        "rf_strength",
+    )
+
+    def get_home_status(self, home_id, only_changed_timestamps: bool = False):
         status = {}
         logging.debug("get_home_status {}".format(home_id))
         try:
@@ -144,6 +162,12 @@ class NetatmoCloud(NetatmoOAuthBase):
                     elif "error" in tmp:
                         status["error"] = tmp["error"]
 
+                    prev_home = self.energy_data.get(home_id, {})
+                    prev_rooms = prev_home.get("rooms", {}) if isinstance(prev_home, dict) else {}
+                    prev_modules = prev_home.get("modules", {}) if isinstance(prev_home, dict) else {}
+                    changed_rooms = set()
+                    changed_modules = set()
+
                     if "body" in tmp and "home" in tmp["body"]:
                         tmp = tmp["body"]["home"]
                         status[home_id] = home_id
@@ -151,22 +175,48 @@ class NetatmoCloud(NetatmoOAuthBase):
                         if "modules" in tmp:
                             status["modules"] = {}
                             status["module_types"] = []
-                            for indx in range(0, len(tmp["modules"])):
-                                status["modules"][tmp["modules"][indx]["id"]] = tmp[
-                                    "modules"
-                                ][indx]
-                                status["module_types"].append(
-                                    tmp["modules"][indx]["type"]
+                            for mod in tmp["modules"]:
+                                mod_entry = dict(mod)
+                                m_id = str(mod_entry["id"])
+                                prev_mod = prev_modules.get(m_id)
+                                changed = prev_mod is None or any(
+                                    prev_mod.get(k) != mod_entry.get(k)
+                                    for k in self._MODULE_TRACKED_KEYS
                                 )
+                                if changed:
+                                    changed_modules.add((home_id, m_id))
+                                    mod_entry["meas_time"] = meas_time
+                                elif only_changed_timestamps and prev_mod.get("meas_time") is not None:
+                                    mod_entry["meas_time"] = prev_mod["meas_time"]
+                                else:
+                                    mod_entry["meas_time"] = meas_time
+                                status["modules"][mod_entry["id"]] = mod_entry
+                                status["module_types"].append(mod_entry["type"])
                         logging.debug(status)
                         if "rooms" in tmp:
                             status["rooms"] = {}
-                            for indx in range(0, len(tmp["rooms"])):
-                                status["rooms"][tmp["rooms"][indx]["id"]] = tmp[
-                                    "rooms"
-                                ][indx]
+                            for room in tmp["rooms"]:
+                                room_entry = dict(room)
+                                r_id = str(room_entry["id"])
+                                prev_room = prev_rooms.get(r_id)
+                                changed = prev_room is None or any(
+                                    prev_room.get(k) != room_entry.get(k)
+                                    for k in self._ROOM_TRACKED_KEYS
+                                )
+                                if changed:
+                                    changed_rooms.add((home_id, r_id))
+                                    room_entry["meas_time"] = meas_time
+                                elif only_changed_timestamps and prev_room.get("meas_time") is not None:
+                                    room_entry["meas_time"] = prev_room["meas_time"]
+                                else:
+                                    room_entry["meas_time"] = meas_time
+                                status["rooms"][room_entry["id"]] = room_entry
                         status["meas_time"] = meas_time
                         self.energy_data[home_id] = status
+                    self._last_status_changes = {
+                        "rooms": changed_rooms,
+                        "modules": changed_modules,
+                    }
 
                     logging.debug("energy_data : {} {}".format(home_id, self.energy_data))
                     return status
@@ -213,14 +263,25 @@ class NetatmoCloud(NetatmoOAuthBase):
     def process_webhook_data(self, payload) -> set:
         """Process incoming Netatmo Energy webhook payload and return updated home_ids."""
         updated_homes = set()
+        self.last_webhook_targets = {"homes": set(), "rooms": set(), "modules": set()}
         if not isinstance(payload, dict):
             logging.warning(
                 f"[WEBHOOK EVENT] Expected dict payload but received {type(payload)}"
             )
             return updated_homes
 
-        push_type = payload.get("push_type") or payload.get("event_type")
-        event_type = payload.get("event_type")
+        nested_data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+        extra_params = payload.get("extra_params") if isinstance(payload.get("extra_params"), dict) else {}
+        push_type = (
+            payload.get("push_type")
+            or payload.get("event_type")
+            or extra_params.get("event_type")
+        )
+        event_type = (
+            payload.get("event_type")
+            or extra_params.get("event_type")
+            or nested_data.get("event_type")
+        )
         if push_type == "webhook_activation":
             logging.info(
                 "[WEBHOOK EVENT] Netatmo webhook activation handshake confirmed by Netatmo server!"
@@ -232,20 +293,32 @@ class NetatmoCloud(NetatmoOAuthBase):
             )
             return updated_homes
 
-        nested_data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
-        home_id = payload.get("home_id") or nested_data.get("home_id")
-        room_id = payload.get("room_id") or nested_data.get("room_id")
+        home_id = (
+            payload.get("home_id")
+            or extra_params.get("home_id")
+            or nested_data.get("home_id")
+        )
+        room_id = (
+            payload.get("room_id")
+            or extra_params.get("room_id")
+            or nested_data.get("room_id")
+        )
         module_id = (
             payload.get("module_id")
-            or payload.get("device_id")
+            or extra_params.get("module_id")
             or nested_data.get("module_id")
+            or payload.get("device_id")
+            or extra_params.get("device_id")
             or nested_data.get("device_id")
         )
         event_ts = int(
             payload.get("time_stamp")
             or payload.get("ts")
             or payload.get("time_server")
+            or extra_params.get("ts")
+            or extra_params.get("time_stamp")
             or nested_data.get("time_stamp")
+            or nested_data.get("ts")
             or int(time.time())
         )
 
@@ -259,8 +332,13 @@ class NetatmoCloud(NetatmoOAuthBase):
             known_homes = getattr(self, "energy_in_homes", None) or {}
             if known_homes:
                 for h_id in list(known_homes.keys()):
-                    if self.get_home_status(h_id) is not None:
-                        updated_homes.add(h_id)
+                    if self.get_home_status(h_id, only_changed_timestamps=True) is not None:
+                        changed_r = self._last_status_changes.get("rooms", set())
+                        changed_m = self._last_status_changes.get("modules", set())
+                        self.last_webhook_targets["rooms"].update(changed_r)
+                        self.last_webhook_targets["modules"].update(changed_m)
+                        if changed_r or changed_m:
+                            updated_homes.add(h_id)
             else:
                 logging.warning(
                     "[WEBHOOK EVENT] Could not identify Energy home for webhook payload"
@@ -268,14 +346,20 @@ class NetatmoCloud(NetatmoOAuthBase):
             return updated_homes
 
         # For home-wide mode changes or setpoint cancellations, or if home isn't cached yet,
-        # fetch authoritative status via /homestatus so all rooms/valves reflect the true state.
+        # fetch authoritative status via /homestatus and record only the rooms/modules that changed.
         if resolved_home not in self.energy_data or event_type in (
             "therm_mode",
             "cancel_set_point",
             "schedule",
+            "connection_event",
         ) or push_type in ("therm_mode", "cancel_set_point"):
-            if self.get_home_status(resolved_home) is not None:
-                updated_homes.add(resolved_home)
+            if self.get_home_status(resolved_home, only_changed_timestamps=True) is not None:
+                changed_r = self._last_status_changes.get("rooms", set())
+                changed_m = self._last_status_changes.get("modules", set())
+                self.last_webhook_targets["rooms"].update(changed_r)
+                self.last_webhook_targets["modules"].update(changed_m)
+                if changed_r or changed_m:
+                    updated_homes.add(resolved_home)
             return updated_homes
 
         home_cache = self.energy_data[resolved_home]
@@ -283,42 +367,44 @@ class NetatmoCloud(NetatmoOAuthBase):
 
         # Merge inline rooms array if present
         rooms_payload = []
-        if isinstance(payload.get("rooms"), list):
-            rooms_payload.extend(payload["rooms"])
-        if isinstance(nested_data.get("rooms"), list):
-            rooms_payload.extend(nested_data["rooms"])
+        for src in (payload, extra_params, nested_data):
+            if isinstance(src, dict) and isinstance(src.get("rooms"), list):
+                rooms_payload.extend(src["rooms"])
         for room_patch in rooms_payload:
             if isinstance(room_patch, dict) and room_patch.get("id") is not None:
                 r_id = str(room_patch["id"])
                 rooms_dict = home_cache.setdefault("rooms", {})
                 existing_room = dict(rooms_dict.get(r_id, {}))
                 existing_room.update(room_patch)
+                existing_room["meas_time"] = event_ts
                 rooms_dict[r_id] = existing_room
+                self.last_webhook_targets["rooms"].add((resolved_home, r_id))
                 inline_updated = True
 
         # Merge inline modules array if present
         modules_payload = []
-        if isinstance(payload.get("modules"), list):
-            modules_payload.extend(payload["modules"])
-        if isinstance(nested_data.get("modules"), list):
-            modules_payload.extend(nested_data["modules"])
+        for src in (payload, extra_params, nested_data):
+            if isinstance(src, dict) and isinstance(src.get("modules"), list):
+                modules_payload.extend(src["modules"])
         for mod_patch in modules_payload:
             if isinstance(mod_patch, dict) and mod_patch.get("id") is not None:
                 m_id = str(mod_patch["id"])
                 mods_dict = home_cache.setdefault("modules", {})
                 existing_mod = dict(mods_dict.get(m_id, {}))
                 existing_mod.update(mod_patch)
+                existing_mod["meas_time"] = event_ts
                 mods_dict[m_id] = existing_mod
+                self.last_webhook_targets["modules"].add((resolved_home, m_id))
                 inline_updated = True
 
-        # Handle single-room inline fields (e.g., set_point / display_change / room_helper)
+        # Handle single-room inline fields (e.g., temperature_variation_event / set_point / display_change)
         if room_id is not None:
             r_id = str(room_id)
             rooms_dict = home_cache.setdefault("rooms", {})
             if r_id in rooms_dict:
                 existing_room = dict(rooms_dict[r_id])
                 merged = {}
-                for src in (payload, nested_data):
+                for src in (payload, extra_params, nested_data):
                     if not isinstance(src, dict):
                         continue
                     if "therm_measured_temperature" in src:
@@ -329,14 +415,25 @@ class NetatmoCloud(NetatmoOAuthBase):
                         merged["therm_measured_temperature"] = src[
                             "measured_temperature"
                         ]
-                    for sp_key in (
-                        "therm_setpoint_temperature",
-                        "setpoint_temp",
-                        "temperature",
+                    elif (
+                        "temperature" in src
+                        and src["temperature"] is not None
+                        and (event_type == "temperature_variation_event" or "setpoint" in src)
                     ):
+                        merged["therm_measured_temperature"] = src["temperature"]
+
+                    for sp_key in ("therm_setpoint_temperature", "setpoint_temp", "setpoint"):
                         if sp_key in src and src[sp_key] is not None:
                             merged["therm_setpoint_temperature"] = src[sp_key]
                             break
+                    else:
+                        if (
+                            "temperature" in src
+                            and src["temperature"] is not None
+                            and event_type == "set_point"
+                        ):
+                            merged["therm_setpoint_temperature"] = src["temperature"]
+
                     for mode_key in ("therm_setpoint_mode", "setpoint_mode"):
                         if mode_key in src and src[mode_key] is not None:
                             merged["therm_setpoint_mode"] = src[mode_key]
@@ -356,17 +453,24 @@ class NetatmoCloud(NetatmoOAuthBase):
                             merged[direct_key] = src[direct_key]
                 if merged:
                     existing_room.update(merged)
+                    existing_room["reachable"] = existing_room.get("reachable", True)
+                    existing_room["meas_time"] = event_ts
                     rooms_dict[r_id] = existing_room
+                    self.last_webhook_targets["rooms"].add((resolved_home, r_id))
                     inline_updated = True
 
         if inline_updated:
-            home_cache["meas_time"] = event_ts
             updated_homes.add(resolved_home)
             return updated_homes
 
-        # Fallback to authoritative status refresh for any other Energy event
-        if self.get_home_status(resolved_home) is not None:
-            updated_homes.add(resolved_home)
+        # Fallback to authoritative status refresh, tracking only rooms/modules that changed
+        if self.get_home_status(resolved_home, only_changed_timestamps=True) is not None:
+            changed_r = self._last_status_changes.get("rooms", set())
+            changed_m = self._last_status_changes.get("modules", set())
+            self.last_webhook_targets["rooms"].update(changed_r)
+            self.last_webhook_targets["modules"].update(changed_m)
+            if changed_r or changed_m:
+                updated_homes.add(resolved_home)
         return updated_homes
 
     def get_modules(self, home_id):
@@ -406,9 +510,20 @@ class NetatmoCloud(NetatmoOAuthBase):
             return delay_s
         return 0
 
-    def get_last_update_time(self, home_id):
-        if home_id in self.energy_data and self.energy_data[home_id].get("meas_time") is not None:
-            return int(self.energy_data[home_id]["meas_time"])
+    def get_last_update_time(self, home_id, room_id=None, valve_id=None):
+        home_data = self.energy_data.get(home_id)
+        if not isinstance(home_data, dict):
+            return None
+        if room_id is not None:
+            room_ts = home_data.get("rooms", {}).get(str(room_id), {}).get("meas_time")
+            if room_ts is not None:
+                return int(room_ts)
+        if valve_id is not None:
+            valve_ts = home_data.get("modules", {}).get(str(valve_id), {}).get("meas_time")
+            if valve_ts is not None:
+                return int(valve_ts)
+        if home_data.get("meas_time") is not None:
+            return int(home_data["meas_time"])
         return None
 
     def get_room_temp(self, home_id, room_id):
