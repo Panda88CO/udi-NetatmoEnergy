@@ -6,14 +6,17 @@ Polyglot v3x (PG3x) node server for Netatmo Smart Heating / Energy devices (Smar
 - **Controller Node (`CONTROLLER`)**:
   - Reports NodeServer connection state (`ST`), Last Update timestamp (`GV28`, `uom=151`), Webhook Connection Status (`GV29`), and Webhook Test status (`GV30`).
   - Supports **Force Update** (`UPDATE`) and **Test Connection** (`TESTCON`) commands, and sends a `DON`/`DOF` heartbeat on each `shortPoll`.
-  - Dynamically loads the JSON profile after PG3x completes initialization (`CONFIGDONE`).
+  - Dynamically loads a single-UOM JSON profile tailored to your configured `TEMP_UNIT` (`C` = `uom=4`, `F` = `uom=17`) after PG3x completes initialization (`CONFIGDONE`).
 - **Room Node (`ROOM`)**:
   - Created for each room in enabled Netatmo homes that contains a Netatmo radiator valve (`NRV`) or thermostat (`NATherm1`, `OTM`, `BNS`).
   - Reports Room State (`ST`), Measured Temperature (`CLITEMP`), Set Point (`CLISPH`), Mode (`CLIMD`: Schedule, Away, Frost Guard, Manual), Energy Request (`GV0`), Window Open (`GV1`), Predictive Heating (`GV2`), and Last Update Time (`GV3`, Unix timestamp `uom=151`).
   - Supports **Set Setpoint** (`SETPOINT`: target temperature, Manual or Home/Schedule mode, and optional active duration in minutes) and **Set Mode** (`OPMODE`: Schedule, Away, or Frost Guard mode with optional active duration in minutes).
 - **Valve / Thermostat Subnode (`VALVE`)**:
   - Created under each Room node for each radiator valve or wireless thermostat in that room.
-  - Reports Valve State (`ST`), Battery Level (`GV0`: Maximum, Full, High, Medium, Low, Very Low), RF Signal Strength (`GV1` in dBm), and Battery Reading (`GV2` in Volts).
+  - Reports Valve State (`ST`), Battery Level (`GV0`: Maximum, Full, High, Medium, Low, Very Low), RF Signal Strength (`GV1` in dBm), Battery Reading (`GV2` in Volts), and Last Update Time (`GV3`, Unix timestamp `uom=151`).
+- **Clean Change-Only Updates**:
+  - Driver values are only published to PG3x/IoX when a value or unit actually changes (`force=False`).
+  - Per-node `GV3` timestamps only advance when valid telemetry is received for that specific room or valve; if a device goes offline (`ST = 0`), last valid readings and timestamps are preserved.
 
 ## System Requirements
 - **PG3x** 3.3.0 or greater (PG3 is not supported because OAuth2 and Webhooks require PG3x)
@@ -48,9 +51,14 @@ Netatmo delivers real-time heating updates to your eISY/Polisy through the ISY P
 ## Polling & Webhook Diagnostics
 - **Connection Status (`GV29`)**: `1` (**Connected**) when webhook test and Netatmo registration succeed or webhook events arrive; `0` (**Disconnected**) when operating in polling fallback mode.
 - **Webhook Test (`GV30`)**: Shows the result of the startup or on-demand **Test Connection** (`TESTCON`) portal loopback test (`0: Idle`, `1: Testing...`, `2: Success`, `3: Timeout`, `4: Failure`).
-- **Last Update (`GV28`, `uom=151`)**: Unix timestamp of the most recent Netatmo data or webhook update on the Controller node.
-- **Short Poll (`shortPoll`)**: Default is **300 seconds (5 minutes)**. Toggles the controller heartbeat (`DON`/`DOF`) and performs a safety-net status sync (`/homestatus`) for enabled homes, while webhooks push instant setpoint/mode updates between polls.
+- **Last Update (`GV28` / `GV3`, `uom=151`)**: Controller `GV28` records the most recent Netatmo data or webhook update, while each Room and Valve node tracks its own `GV3` (`Last Update Time`) that only advances when valid telemetry arrives for that node.
+- **Short Poll (`shortPoll`)**: Default is **300 seconds (5 minutes)**. Toggles the controller heartbeat (`DON`/`DOF`) and performs a safety-net status sync (`/homestatus`) for enabled homes, while Netatmo webhooks push real-time room temperature (`temperature_variation_event`) and setpoint/mode updates directly to only the affected node(s).
 - **Long Poll (`longPoll`)**: Default is **3600 seconds (60 minutes)**. Refreshes OAuth tokens, verifies/re-registers webhooks if disconnected, refreshes home topology (`/homesdata`), and updates all room and valve drivers.
+
+## Troubleshooting
+- **Webhook Test (`GV30`) shows `Timeout` or `Failure`**: Verify **PG3 Remote Connection** is enabled and reads **"Current status: Connected"** at [https://my.isy.io](https://my.isy.io) (`Select Tool | PG3 | Remote connection`), wait up to a minute for the tunnel to connect, and click **Test Connection** (`TESTCON`) on the Controller node.
+- **Connection Status (`GV29`) stays `Disconnected`**: Click **Test Connection** (`TESTCON`) on the Controller node or click **Authenticate** in PG3x to re-establish the Netatmo webhook registration (polling fallback continues to keep values current via `shortPoll`).
+- **A Room or Valve shows `Not Connected` (`ST = 0`)**: The device is currently unreachable by Netatmo. Last valid measurements and the per-node `GV3` timestamp remain preserved until the device comes back online.
 
 ## Release Notes
 - **0.3.2**
