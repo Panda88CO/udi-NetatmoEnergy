@@ -198,8 +198,8 @@ def _dynamic_profile_payload(temp_unit: str = "C") -> dict:
                 ],
                 "cmds": {
                     "sends": [
-                        {"id": "DON"},
-                        {"id": "DOF"},
+                        {"id": "DON", "name": "On"},
+                        {"id": "DOF", "name": "Off"},
                     ],
                     "accepts": [
                         {"id": "UPDATE", "name": "Force Update"},
@@ -368,13 +368,27 @@ def update_dynamic_profile(self, temp_unit: str = "C", force: bool = False) -> b
         updater = getattr(self.poly, "updateJsonProfile", None)
         if callable(updater):
             try:
-                updater(copy.deepcopy(payload), {"waitResponse": True})
+                res = updater(copy.deepcopy(payload), {"waitResponse": True})
+                if isinstance(res, dict) and res.get("error"):
+                    logging.error(
+                        "Dynamic profile update rejected by PG3x: {}".format(
+                            res.get("message", res)
+                        )
+                    )
+                    return False
                 self._last_published_profile = payload
                 logging.info("Dynamic JSON profile updated successfully")
                 return True
             except TypeError:
                 try:
-                    updater(copy.deepcopy(payload))
+                    res = updater(copy.deepcopy(payload))
+                    if isinstance(res, dict) and res.get("error"):
+                        logging.error(
+                            "Dynamic profile update rejected by PG3x: {}".format(
+                                res.get("message", res)
+                            )
+                        )
+                        return False
                     self._last_published_profile = payload
                     logging.info("Dynamic JSON profile updated successfully")
                     return True

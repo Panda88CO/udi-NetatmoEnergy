@@ -93,6 +93,10 @@ class TestProfileSchema(unittest.TestCase):
                 self.assertRegex(prop["id"], UPPER_ALNUM_RE)
                 self.assertIn(prop["editor"], editors_by_id)
                 self.assertTrue(prop.get("name"), f"Missing name for {nd_id}.{prop['id']}")
+            for section in ("sends", "accepts"):
+                for cmd in nd["cmds"][section]:
+                    self.assertIsInstance(cmd.get("name"), str, f"Missing name for {nd_id}.cmds.{section}.{cmd['id']}")
+                    self.assertTrue(cmd["name"].strip(), f"Empty name for {nd_id}.cmds.{section}.{cmd['id']}")
 
         # Verify controller webhook drivers and TESTCON command
         ctrl_props = {p["id"]: p for p in nodedefs_by_id["CONTROLLER"]["properties"]}
@@ -118,6 +122,19 @@ class TestProfileSchema(unittest.TestCase):
         self.assertEqual(ctrl_names.get("GV30"), "Webhook Test")
         self.assertEqual(lib.get_driver_names_from_profile("ROOM").get("GV3"), "Last Update Time")
         self.assertEqual(lib.get_driver_names_from_profile("VALVE").get("GV3"), "Last Update Time")
+
+    def test_update_dynamic_profile_rejects_error_response(self):
+        class RejectingPoly:
+            def updateJsonProfile(self, payload, options=None):
+                return {"error": True, "message": "Validation failed"}
+
+        class DummyController:
+            configDone = True
+            poly = RejectingPoly()
+
+        dummy = DummyController()
+        self.assertFalse(lib.update_dynamic_profile(dummy, "C"))
+        self.assertIsNone(getattr(dummy, "_last_published_profile", None))
 
 
 if __name__ == "__main__":

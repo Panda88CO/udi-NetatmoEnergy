@@ -141,14 +141,26 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
         self.update_dynamic_profile(self.myNetatmo.temp_unit)
 
         while not self.myNetatmo.authendicated():
-            logging.warning('Access token is not yet available. Please authenticate.')
-            if 'auth' not in self.poly.Notices:
-                self.poly.Notices['auth'] = 'Please initiate authentication'
+            if self.myNetatmo.needs_oauth_credentials():
+                logging.error(
+                    'OAuth client_id/client_secret are missing or placeholders. '
+                    'Configure real OAuth credentials in the PG3 Store or add valid '
+                    'clientID and clientSecret in Custom Configuration Parameters, save, and restart.'
+                )
+                self.myNetatmo.refresh_credential_notice()
+            else:
+                logging.warning('Access token is not yet available. Please authenticate.')
+                if 'client' in self.poly.Notices:
+                    self.poly.Notices.delete('client')
+                if 'auth' not in self.poly.Notices:
+                    self.poly.Notices['auth'] = 'Please initiate authentication'
             time.sleep(5)
 
         time.sleep(1)
         if 'auth' in self.poly.Notices:
             self.poly.Notices.delete('auth')
+        if 'client' in self.poly.Notices:
+            self.poly.Notices.delete('client')
 
         self.home_list = []
         self.home_ids = self.myNetatmo.get_energy_homes()
@@ -289,7 +301,11 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin):
 
     def configDoneHandler(self):
         # We use this to discover devices, or ask to authenticate if user has not already done so
-        if self.myNetatmo.customParamsDone() and 'client' in self.poly.Notices:
+        if (
+            self.myNetatmo.customParamsDone()
+            and not self.myNetatmo.needs_oauth_credentials()
+            and 'client' in self.poly.Notices
+        ):
             self.poly.Notices.delete('client')
         logging.info('configDoneHandler called')
         #self.myNetatmo.updateOauthConfig()

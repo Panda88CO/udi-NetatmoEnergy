@@ -122,6 +122,10 @@ class NetatmoOAuthBase(OAuth):
         self._client_id = None
         self._client_secret = None
         self._redirect_uri = None
+        self._user_client_id = None
+        self._user_client_secret = None
+        self._oauth_ns_received = False
+        self._oauth_cloudlink = True
 
         self.handleCustomParamsDone = False
         self.customNsHandlerDone = False
@@ -159,6 +163,12 @@ class NetatmoOAuthBase(OAuth):
             cfg = getattr(self, attr_name, None)
             if isinstance(cfg, dict):
                 sources.append((f"self.{attr_name}", cfg))
+        try:
+            oauth_settings = self.getOauthSettings()
+            if isinstance(oauth_settings, dict):
+                sources.append(("self.getOauthSettings()", oauth_settings))
+        except Exception:
+            pass
 
         for src_name, src in sources:
             normalized = {
@@ -181,6 +191,60 @@ class NetatmoOAuthBase(OAuth):
             if ruri and str(ruri).strip() and not self._redirect_uri:
                 self._redirect_uri = str(ruri).strip()
 
+    def has_valid_credentials(self) -> bool:
+        """Return True if both client_id and client_secret are valid non-placeholders."""
+        return bool(
+            _is_valid_credential(self._client_id, INVALID_CLIENT_IDS)
+            and _is_valid_credential(self._client_secret, INVALID_CLIENT_SECRETS)
+        )
+
+    def needs_oauth_credentials(self) -> bool:
+        """Return True when PG3 oauth config was received without valid credentials."""
+        if not (self._oauth_ns_received and self.handleCustomParamsDone):
+            return False
+        if self.has_valid_credentials() or self.authendicated():
+            return False
+        return True
+
+    def refresh_credential_notice(self) -> None:
+        """Keep PG3 Notices aligned with OAuth credential validity."""
+        notices = getattr(self.poly, "Notices", None)
+        if notices is None:
+            return
+        if self.needs_oauth_credentials():
+            msg = (
+                "PG3 OAuth client_id/client_secret are missing or placeholders. "
+                "Configure real OAuth credentials in the PG3 Store, or add valid "
+                "clientID and clientSecret in Custom Configuration Parameters, save, "
+                "and restart."
+            )
+            if notices.get("client") != msg:
+                notices["client"] = msg
+            if "auth" in notices:
+                notices.delete("auth")
+        elif self.has_valid_credentials() and "client" in notices:
+            notices.delete("client")
+
+    def _sync_oauth_settings(self) -> None:
+        """Push OAuth settings (and any user credential overrides) to PG3."""
+        oauthSettingsUpdate = {
+            "scope": self.scope,
+            "auth_endpoint": "https://api.netatmo.com/oauth2/authorize",
+            "token_endpoint": "https://api.netatmo.com/oauth2/token",
+            "cloudlink": self._oauth_cloudlink,
+            "addRedirect": True,
+        }
+        if self._user_client_id:
+            self._client_id = self._user_client_id
+            oauthSettingsUpdate["client_id"] = self._user_client_id
+        if self._user_client_secret:
+            self._client_secret = self._user_client_secret
+            oauthSettingsUpdate["client_secret"] = self._user_client_secret
+        if self._redirect_uri:
+            oauthSettingsUpdate["redirect_uri"] = self._redirect_uri
+        self.updateOauthSettings(oauthSettingsUpdate)
+        self.refresh_credential_notice()
+
     def customDataHandler(self, data):
         logging.debug("customDataHandler called")
         super().customDataHandler(data)
@@ -190,8 +254,28 @@ class NetatmoOAuthBase(OAuth):
     def customNsHandler(self, key, data):
         logging.info(f'[OAUTH CONFIG] customNsHandler called with key="{key}"')
         super().customNsHandler(key, data)
+        if key == "oauth":
+            self._oauth_ns_received = True
+            if isinstance(data, dict) and data.get("cloudlink") is not None:
+                self._oauth_cloudlink = bool(data["cloudlink"])
         if isinstance(data, dict):
             self._extract_oauth_credentials(key, data)
+        if key == "oauth":
+            if (
+                self._user_client_id
+                or self._user_client_secret
+                or self.handleCustomParamsDone
+            ):
+                self._sync_oauth_settings()
+            else:
+                self.refresh_credential_notice()
+            if self.needs_oauth_credentials():
+                logging.error(
+                    "[OAUTH CONFIG] PG3 OAuth config has missing or placeholder "
+                    "client_id/client_secret. Configure real OAuth credentials in the "
+                    "PG3 Store or add valid clientID and clientSecret in Custom "
+                    "Configuration Parameters, save, and restart."
+                )
         self.customNsHandlerDone = True
         logging.debug("customNsHandler Finished")
 
@@ -228,9 +312,6 @@ class NetatmoOAuthBase(OAuth):
         self.customParameters.load(userParams)
         logging.debug(f"customParamsHandler called {_redact_dict(userParams)}")
 
-        oauthSettingsUpdate = {}
-        self._extract_oauth_credentials()
-
         # Optional user-created clientID override; never auto-created if absent
         client_id_val = (
             userParams.get("clientID")
@@ -245,13 +326,16 @@ class NetatmoOAuthBase(OAuth):
         if client_id_val is not None:
             if _is_valid_credential(client_id_val, INVALID_CLIENT_IDS):
                 cleaned_id = str(client_id_val).strip()
+                self._user_client_id = cleaned_id
                 self._client_id = cleaned_id
-                oauthSettingsUpdate["client_id"] = cleaned_id
             else:
+                self._user_client_id = None
                 self._client_id = None
                 for k in ("clientID", "ClientID"):
                     if k in self.customParameters:
                         self.customParameters.delete(k)
+        else:
+            self._user_client_id = None
 
         # Optional user-created clientSecret override; never auto-created if absent
         client_secret_val = (
@@ -267,13 +351,18 @@ class NetatmoOAuthBase(OAuth):
         if client_secret_val is not None:
             if _is_valid_credential(client_secret_val, INVALID_CLIENT_SECRETS):
                 cleaned_secret = str(client_secret_val).strip()
+                self._user_client_secret = cleaned_secret
                 self._client_secret = cleaned_secret
-                oauthSettingsUpdate["client_secret"] = cleaned_secret
             else:
+                self._user_client_secret = None
                 self._client_secret = None
                 for k in ("clientSecret", "ClientSecret"):
                     if k in self.customParameters:
                         self.customParameters.delete(k)
+        else:
+            self._user_client_secret = None
+
+        self._extract_oauth_credentials()
 
         temp_unit_raw = (
             str(
@@ -295,16 +384,16 @@ class NetatmoOAuthBase(OAuth):
         if "WEBHOOK_URL" in self.customParameters:
             self.customParameters.delete("WEBHOOK_URL")
 
-        oauthSettingsUpdate["scope"] = self.scope
-        oauthSettingsUpdate["auth_endpoint"] = "https://api.netatmo.com/oauth2/authorize"
-        oauthSettingsUpdate["token_endpoint"] = "https://api.netatmo.com/oauth2/token"
-        oauthSettingsUpdate["addRedirect"] = True
-        if self._redirect_uri:
-            oauthSettingsUpdate["redirect_uri"] = self._redirect_uri
-        self.updateOauthSettings(oauthSettingsUpdate)
-
         self.handleCustomParamsDone = True
-        if "client" in self.poly.Notices:
+        self._sync_oauth_settings()
+        if self.needs_oauth_credentials():
+            logging.error(
+                "[OAUTH CONFIG] PG3 OAuth config has missing or placeholder "
+                "client_id/client_secret. Configure real OAuth credentials in the "
+                "PG3 Store or add valid clientID and clientSecret in Custom "
+                "Configuration Parameters, save, and restart."
+            )
+        elif "client" in self.poly.Notices:
             self.poly.Notices.delete("client")
 
     def add_to_parameters(self, key, value):

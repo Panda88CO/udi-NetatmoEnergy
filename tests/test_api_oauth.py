@@ -186,6 +186,48 @@ class TestNetatmoCloudApi(unittest.TestCase):
                 timeout=15,
             )
 
+    def test_startup_ordering_race_reapplies_user_credentials_and_cloudlink(self):
+        self.cloud._access_token = None
+        self.cloud.customParamsHandler({
+            "clientID": "user_cid",
+            "clientSecret": "user_csec",
+            "TEMP_UNIT": "C",
+        })
+        self.cloud.customNsHandler("oauth", {
+            "client_id": "client_id",
+            "client_secret": "client_secret",
+            "cloudlink": True,
+        })
+        settings = self.cloud.getOauthSettings()
+        self.assertEqual(settings.get("client_id"), "user_cid")
+        self.assertEqual(settings.get("client_secret"), "user_csec")
+        self.assertIs(settings.get("cloudlink"), True)
+        self.assertTrue(self.cloud.has_valid_credentials())
+        self.assertFalse(self.cloud.needs_oauth_credentials())
+
+    def test_placeholder_pg3_oauth_sets_client_notice_and_clears_on_valid_credentials(self):
+        self.cloud._access_token = None
+        self.poly.Notices["auth"] = "Please initiate authentication"
+        self.cloud.customParamsHandler({"TEMP_UNIT": "C"})
+        self.cloud.customNsHandler("oauth", {
+            "client_id": "client_id",
+            "client_secret": "client_secret",
+        })
+        self.assertTrue(self.cloud.needs_oauth_credentials())
+        self.assertIn("client", self.poly.Notices)
+        self.assertNotIn("auth", self.poly.Notices)
+
+        self.cloud.customParamsHandler({
+            "clientID": "real_id",
+            "clientSecret": "real_secret",
+            "TEMP_UNIT": "C",
+        })
+        self.assertFalse(self.cloud.needs_oauth_credentials())
+        self.assertNotIn("client", self.poly.Notices)
+        settings = self.cloud.getOauthSettings()
+        self.assertEqual(settings.get("client_id"), "real_id")
+        self.assertEqual(settings.get("client_secret"), "real_secret")
+
 
 if __name__ == "__main__":
     unittest.main()
