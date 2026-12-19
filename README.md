@@ -61,6 +61,10 @@ Netatmo delivers real-time heating updates to your eISY/Polisy through the ISY P
 - **A Room or Valve shows `Not Connected` (`ST = 0`)**: The device is currently unreachable by Netatmo. Last valid measurements and the per-node `GV3` timestamp remain preserved until the device comes back online.
 
 ## Release Notes
+- **0.3.3**
+  - Fixed `customParamsHandler` vs `customNsHandler` (`oauth`) startup ordering race so user `clientID`/`clientSecret` overrides are reliably applied and `cloudlink` is preserved.
+  - Added explicit PG3 notice and error logging when PG3 OAuth config contains missing or placeholder `client_id`/`client_secret`.
+  - Fixed dynamic JSON profile validation failure on PG3x by adding `name` fields to Controller `DON`/`DOF` send commands and checking `updateJsonProfile` error responses.
 - **0.3.2**
   - Parsed Netatmo `extra_params` webhook payloads (including `temperature_variation_event`) inline without redundant `/homestatus` API calls.
   - Added per-node `meas_time` tracking and targeted webhook diffing so only the specific Room or Valve node(s) whose values changed are updated.

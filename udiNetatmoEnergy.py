@@ -26,7 +26,7 @@ from netatmo_core import NetatmoWebhookControllerMixin
 from  udiNetatmoEnergyRoom import udiNetatmoEnergyRoom
 #from nodes.controller import Controller
 #from udi_interface import logging, Custom, Interface
-version = '0.3.2'
+version = '0.3.3'
 
 #polyglot = None
 #myNetatmo = None
