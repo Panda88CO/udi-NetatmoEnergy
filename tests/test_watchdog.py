@@ -75,6 +75,12 @@ class TestRestartAndWatchdog(unittest.TestCase):
         class _LegacyPoly:
             Notices = {}
 
+            def nodes(self):
+                return []
+
+            def stop(self):
+                pass
+
         self.ctrl.poly = _LegacyPoly()
         with patch("os.execv") as mock_execv:
             self.ctrl._execute_restart("IoX RESTART command", escalate_on_hang=False)
