@@ -651,6 +651,7 @@ class NetatmoOAuthBase(OAuth):
                 )
                 return False
 
+            has_other_webhook = False
             if force:
                 logging.info(
                     "[WEBHOOK CONFIG] Force re-registration requested; dropping previous webhooks first"
@@ -663,32 +664,82 @@ class NetatmoOAuthBase(OAuth):
                     if isinstance(current_webhooks, dict):
                         body_list = current_webhooks.get("body", [])
                         if isinstance(body_list, list):
+                            other_urls = []
                             for wh in body_list:
-                                if isinstance(wh, dict) and wh.get("url") == webhook_url:
+                                if not isinstance(wh, dict):
+                                    continue
+                                existing_url = wh.get("url")
+                                if existing_url == webhook_url:
                                     logging.info(
                                         f"[WEBHOOK CONFIG] Webhook URL {webhook_url} is already registered on Netatmo"
                                     )
                                     return True
+                                if existing_url:
+                                    other_urls.append(existing_url)
+                            if other_urls:
+                                has_other_webhook = True
+                                logging.info(
+                                    f"[WEBHOOK CONFIG] Existing Netatmo webhook points to a different URL "
+                                    f"({other_urls}); replacing with {webhook_url}"
+                                )
                 except Exception as err:
                     logging.warning(
                         f"[WEBHOOK CONFIG] Could not retrieve existing webhooks: {err}"
                     )
 
+            if has_other_webhook:
+                res_put = self._callApi("PUT", "/webhooks/v1/", body={"url": webhook_url})
+                put_is_409 = isinstance(res_put, dict) and res_put.get("code") == 409
+                if self._is_webhook_success(res_put) and not put_is_409:
+                    logging.info(
+                        f"[WEBHOOK CONFIG] Replaced Netatmo webhook via PUT /webhooks/v1/: {webhook_url}"
+                    )
+                    return True
+                logging.warning(
+                    f"[WEBHOOK CONFIG] PUT /webhooks/v1/ did not replace mismatched webhook; "
+                    f"dropping existing webhook before re-registering {webhook_url}"
+                )
+                self.drop_webhook()
+                time.sleep(1)
+
             # 1. Modern Netatmo endpoint: POST /webhooks/v1/
             res_v1 = self._callApi("POST", "/webhooks/v1/", body={"url": webhook_url})
-            if self._is_webhook_success(res_v1):
+            is_409 = isinstance(res_v1, dict) and res_v1.get("code") == 409
+            if self._is_webhook_success(res_v1) and not is_409:
                 logging.info(
                     f"[WEBHOOK CONFIG] Registered Netatmo webhook via POST /webhooks/v1/: {webhook_url}"
                 )
                 return True
+            if is_409:
+                logging.info(
+                    f"[WEBHOOK CONFIG] POST /webhooks/v1/ returned HTTP 409; updating existing webhook to {webhook_url}"
+                )
+                res_put = self._callApi("PUT", "/webhooks/v1/", body={"url": webhook_url})
+                put_is_409 = isinstance(res_put, dict) and res_put.get("code") == 409
+                if self._is_webhook_success(res_put) and not put_is_409:
+                    logging.info(
+                        f"[WEBHOOK CONFIG] Registered Netatmo webhook via PUT /webhooks/v1/: {webhook_url}"
+                    )
+                    return True
+                self.drop_webhook()
+                time.sleep(1)
+                res_retry = self._callApi("POST", "/webhooks/v1/", body={"url": webhook_url})
+                retry_is_409 = isinstance(res_retry, dict) and res_retry.get("code") == 409
+                if self._is_webhook_success(res_retry) and not retry_is_409:
+                    logging.info(
+                        f"[WEBHOOK CONFIG] Registered Netatmo webhook via POST /webhooks/v1/ after drop: {webhook_url}"
+                    )
+                    return True
 
             # 2. Modern Netatmo replace endpoint: PUT /webhooks/v1/
-            res_put = self._callApi("PUT", "/webhooks/v1/", body={"url": webhook_url})
-            if self._is_webhook_success(res_put):
-                logging.info(
-                    f"[WEBHOOK CONFIG] Registered Netatmo webhook via PUT /webhooks/v1/: {webhook_url}"
-                )
-                return True
+            if not has_other_webhook and not is_409:
+                res_put = self._callApi("PUT", "/webhooks/v1/", body={"url": webhook_url})
+                put_is_409 = isinstance(res_put, dict) and res_put.get("code") == 409
+                if self._is_webhook_success(res_put) and not put_is_409:
+                    logging.info(
+                        f"[WEBHOOK CONFIG] Registered Netatmo webhook via PUT /webhooks/v1/: {webhook_url}"
+                    )
+                    return True
 
             # 3. Legacy /api/addwebhook fallback
             encoded_url = urllib.parse.quote_plus(webhook_url)
@@ -790,9 +841,13 @@ class NetatmoWebhookControllerMixin:
 
             if hasattr(self.myNetatmo, "authendicated") and self.myNetatmo.authendicated():
                 current = self.myNetatmo.get_webhooks()
-                if param == "force" or not (
-                    isinstance(current, dict) and current.get("body")
-                ):
+                expected_url = self.myNetatmo.get_webhook_url()
+                body_list = current.get("body") if isinstance(current, dict) else None
+                has_matching_webhook = isinstance(body_list, list) and any(
+                    isinstance(wh, dict) and wh.get("url") == expected_url
+                    for wh in body_list
+                )
+                if param == "force" or not has_matching_webhook:
                     logging.info(
                         "[WEBHOOK TEST] Registering Netatmo webhook during connection test..."
                     )

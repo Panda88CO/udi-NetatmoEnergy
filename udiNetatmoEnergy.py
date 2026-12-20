@@ -26,7 +26,7 @@ from netatmo_core import NetatmoWatchdogMixin, NetatmoWebhookControllerMixin
 from  udiNetatmoEnergyRoom import udiNetatmoEnergyRoom
 #from nodes.controller import Controller
 #from udi_interface import logging, Custom, Interface
-version = '0.3.4'
+version = '0.3.5'
 
 #polyglot = None
 #myNetatmo = None
@@ -165,29 +165,13 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin, Netat
             self.poly.Notices.delete('client')
 
         self.home_list = []
-        self.home_ids = self.myNetatmo.get_energy_homes()
+        self._discover_and_populate_homes()
         if not self.home_ids:
             for attempt in range(1, 4):
                 logging.warning(f'No homes returned from Netatmo (attempt {attempt}/3); retrying in 5s...')
                 time.sleep(5)
-                self.home_ids = self.myNetatmo.get_energy_homes()
-                if self.home_ids:
+                if self._discover_and_populate_homes():
                     break
-        if self.home_ids:
-            self.node.setDriver('ST', 1, True, False)
-
-        for home_id in self.home_ids:
-            logging.debug('home-id {}'.format(home_id))
-            home = self.home_ids[home_id]
-            logging.debug('home {}'.format(home))
-            if home['name'] not in self.myNetatmo.customParameters:
-                self.myNetatmo.customParameters[home['name']] = 1
-                self.home_list.append(home)
-                logging.info('Adding {} to node new'.format(home['name']))
-            else:
-                if int(self.myNetatmo.customParameters[home['name']]) == 1:
-                    self.home_list.append(home)
-                    logging.info('Adding {} to node'.format(home['name']))
 
         self.temp_unit = self.convert_temp_unit(self.myNetatmo.temp_unit)
         logging.debug('TEMP_UNIT: {}'.format(self.temp_unit ))
@@ -372,9 +356,50 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin, Netat
                     nde.updateISYdrivers()
             logging.info(f'[WEBHOOK WORKER] Finished updating targeted ISY drivers for homes: {updated_homes}')
 
+    def _discover_and_populate_homes(self) -> bool:
+        self.home_ids = self.myNetatmo.get_energy_homes()
+        if not self.home_ids:
+            return False
+        self.node.setDriver('ST', 1, True, False)
+        self.home_list = []
+        for home_id in self.home_ids:
+            logging.debug('home-id {}'.format(home_id))
+            home = self.home_ids[home_id]
+            logging.debug('home {}'.format(home))
+            if home['name'] not in self.myNetatmo.customParameters:
+                self.myNetatmo.customParameters[home['name']] = 1
+                self.home_list.append(home)
+                logging.info('Adding {} to node new'.format(home['name']))
+            else:
+                if int(self.myNetatmo.customParameters[home['name']]) == 1:
+                    self.home_list.append(home)
+                    logging.info('Adding {} to node'.format(home['name']))
+        return True
+
+    def _recover_homes_if_needed(self) -> bool:
+        if self.home_ids:
+            return False
+        logging.info('No Netatmo homes discovered yet; retrying home discovery...')
+        if not self._discover_and_populate_homes():
+            return False
+        any_valid = False
+        for home in self.home_list:
+            if self._has_valid_home_status(self.myNetatmo.get_home_status(home['id'])):
+                any_valid = True
+        if any_valid:
+            self.node.setDriver('GV28', int(time.time()), True, False, 151)
+        self.addNodes()
+        if self.webhookSuccess != 'Success':
+            self.webhook_test()
+        if not self.webhook_registered:
+            self.webhook_registered = self.myNetatmo.add_webhook()
+        self.node.setDriver('GV29', 1 if (self.webhook_registered and self.webhookSuccess == 'Success') else 0, True, False)
+        return True
+
     def update(self, command=None):
         self.updateISYdrivers()
         if self.nodeDefineDone:
+            self._recover_homes_if_needed()
             any_valid = False
             for home in self.home_list:
                 if self._has_valid_home_status(self.myNetatmo.get_home_status(home['id'])):
@@ -406,6 +431,8 @@ class NetatmoController(udi_interface.Node, NetatmoWebhookControllerMixin, Netat
             nodes = self.poly.nodes()
             if nodes:
                 try:
+                    if not self.home_ids and self._recover_homes_if_needed():
+                        nodes = self.poly.nodes()
                     if 'longPoll' in polltype:
                         self.myNetatmo.authendicated()
                         if self.webhookSuccess != 'Success':

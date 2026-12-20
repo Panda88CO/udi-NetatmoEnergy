@@ -363,6 +363,46 @@ class TestNodesAndLifecycle(unittest.TestCase):
                                 f"{py_name}:{node.lineno} passes force=True keyword to setDriver",
                             )
 
+    def test_empty_home_discovery_at_boot_recovers_on_next_poll(self):
+        with patch("time.sleep"):
+            ctrl = NetatmoController(self.poly, "controller", "controller", "Netatmo Energy")
+            ctrl.customParamsHandler({"TEMP_UNIT": "C"})
+            ctrl.myNetatmo.customNsHandler("nsdata", {})
+            ctrl.configDoneHandler()
+
+            # Simulate DNS/network unavailable at boot
+            with (
+                patch.object(ctrl.myNetatmo, "_callApi", return_value=None),
+                patch.object(ctrl.myNetatmo, "testWebhook", side_effect=RuntimeError("DNS down")),
+                patch.object(ctrl.myNetatmo, "add_webhook", return_value=False),
+            ):
+                ctrl.start()
+
+            self.assertTrue(ctrl.nodeDefineDone)
+            self.assertEqual(ctrl.home_ids, {})
+            self.assertEqual(ctrl.home_list, [])
+            self.assertEqual(self.poly.deleted_nodes, [])
+            self.assertIsNone(self.poly.getNode("room1112223334"))
+
+            # Network recovers before next shortPoll
+            with (
+                patch.object(ctrl.myNetatmo, "_callApi", side_effect=self._FakeApi),
+                patch.object(ctrl.myNetatmo, "testWebhook", side_effect=lambda b: ctrl.webhook({"event": "webhook-test"})),
+                patch.object(ctrl.myNetatmo, "add_webhook", return_value=True),
+            ):
+                ctrl.systemPoll("shortPoll")
+
+            self.assertIn("home_energy_1", ctrl.home_ids)
+            self.assertEqual(len(ctrl.home_list), 1)
+            room_node = self.poly.getNode("room1112223334")
+            valve_node = self.poly.getNode("090000000202")
+            self.assertIsNotNone(room_node)
+            self.assertIsNotNone(valve_node)
+            self.assertEqual(room_node.driver_values["CLITEMP"]["value"], 20.5)
+            self.assertEqual(ctrl.driver_values["ST"]["value"], 1)
+            self.assertIn("GV28", ctrl.driver_values)
+            ctrl.stopHandler()
+
 
 if __name__ == "__main__":
     unittest.main()

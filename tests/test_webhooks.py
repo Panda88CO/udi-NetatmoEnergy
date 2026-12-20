@@ -451,6 +451,78 @@ class TestWebhooksAndSharedOAuth(unittest.TestCase):
             self.assertEqual(living_room.driver_values["GV3"]["value"], 1730000777)
             ctrl.stopHandler()
 
+    def test_add_webhook_replaces_mismatched_url_and_handles_409(self):
+        cloud = NetatmoCloud(self.poly, "read_thermostat write_thermostat")
+        expected_url = "https://my.isy.io/api/eisy/pg3/webhook/noresponse/00:21:b9:02:74:8c/16"
+        old_url = "https://my.isy.io/api/eisy/pg3/webhook/noresponse/00:0d:b9:59:39:80/8"
+
+        # 1. Mismatched URL in GET /webhooks/v1/ triggers PUT /webhooks/v1/ replacement
+        put_calls = []
+
+        def fake_put_replace(method, url, body=None):
+            put_calls.append((method, url, body))
+            if method == "GET":
+                return {"body": [{"url": old_url}]}
+            if method == "PUT":
+                return {"status": "ok"}
+            return None
+
+        with patch.object(cloud, "_callApi", side_effect=fake_put_replace):
+            self.assertTrue(cloud.add_webhook())
+        self.assertEqual(put_calls[-1], ("PUT", "/webhooks/v1/", {"url": expected_url}))
+
+        # 2. If PUT fails to replace mismatched URL, drops old webhook then POSTs new URL
+        drop_post_calls = []
+
+        def fake_drop_then_post(method, url, body=None):
+            drop_post_calls.append((method, url, body))
+            if method == "GET":
+                return {"body": [{"url": old_url}]}
+            if method == "PUT":
+                return None
+            if method == "DELETE":
+                return {"status": "ok"}
+            if method == "POST" and url == "/webhooks/v1/":
+                return {"status": "ok"}
+            return None
+
+        with patch("time.sleep"), patch.object(cloud, "_callApi", side_effect=fake_drop_then_post):
+            self.assertTrue(cloud.add_webhook())
+        self.assertIn(("DELETE", "/webhooks/v1/", None), drop_post_calls)
+        self.assertEqual(drop_post_calls[-1], ("POST", "/webhooks/v1/", {"url": expected_url}))
+
+        # 3. POST /webhooks/v1/ returning HTTP 409 is NOT treated as success; replaces via PUT
+        conflict_calls = []
+
+        def fake_409_then_put(method, url, body=None):
+            conflict_calls.append((method, url, body))
+            if method == "GET":
+                return None
+            if method == "POST":
+                return {"status": "ok", "code": 409, "message": "already_registered"}
+            if method == "PUT":
+                return {"status": "ok"}
+            return None
+
+        with patch("time.sleep"), patch.object(cloud, "_callApi", side_effect=fake_409_then_put):
+            self.assertTrue(cloud.add_webhook())
+        self.assertEqual(conflict_calls[-1], ("PUT", "/webhooks/v1/", {"url": expected_url}))
+
+        # 4. webhook_test() triggers add_webhook(force=True) when existing webhook URL mismatches
+        with patch("time.sleep"):
+            ctrl = NetatmoController(self.poly, "controller", "controller", "Netatmo Energy")
+            ctrl.customParamsHandler({"TEMP_UNIT": "C"})
+            ctrl.myNetatmo.customNsHandler("nsdata", {})
+            ctrl.configDoneHandler()
+            with (
+                patch.object(ctrl.myNetatmo, "get_webhooks", return_value={"body": [{"url": old_url}]}),
+                patch.object(ctrl.myNetatmo, "add_webhook", return_value=True) as mock_add,
+                patch.object(ctrl.myNetatmo, "testWebhook", side_effect=lambda b: ctrl.webhook({"event": "webhook-test"})),
+            ):
+                ctrl.webhook_test()
+            mock_add.assert_called_once_with(force=True)
+            ctrl.stopHandler()
+
 
 if __name__ == "__main__":
     unittest.main()

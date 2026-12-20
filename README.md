@@ -61,6 +61,9 @@ Netatmo delivers real-time heating updates to your eISY/Polisy through the ISY P
 - **A Room or Valve shows `Not Connected` (`ST = 0`)**: The device is currently unreachable by Netatmo. Last valid measurements and the per-node `GV3` timestamp remain preserved until the device comes back online.
 
 ## Release Notes
+- **0.3.5**
+  - Fixed Netatmo webhook registration when an old/different webhook URL is already registered (replaces mismatched URL via `PUT /webhooks/v1/` or drop + re-register instead of treating `HTTP 409` as success, and verifies exact URL match during `webhook_test`).
+  - Added automatic home discovery and node creation recovery on subsequent polls / Force Update if network or DNS was unavailable during initial plugin startup.
 - **0.3.4**
   - Added Controller **Restart Plugin** (`RESTART`) command callable from the Admin Console or IoX Programs (`threading.Timer(2.0, ...)` → `poly.restart()` with `os.execv` fallback).
   - Added reusable webhook-safe **Watchdog Timer** (`NetatmoWatchdogMixin`) in `netatmo_core.py` monitoring stuck polls, dead/unresponsive webhook worker loops (independent of webhook arrival), and missed dynamic `shortPoll` intervals with `WATCHDOG_TIMEOUT` override (`0` = disabled), MQTT-dead `os.execv` escalation, and anti-bootloop protection (max 3 restarts/hour).
