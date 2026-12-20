@@ -103,8 +103,15 @@ class TestProfileSchema(unittest.TestCase):
         self.assertEqual(ctrl_props["GV28"]["editor"], "UNIXTIME")
         self.assertEqual(ctrl_props["GV29"]["editor"], "STREAMSYNC")
         self.assertEqual(ctrl_props["GV30"]["editor"], "TESTCON")
-        ctrl_cmds = {c["id"] for c in nodedefs_by_id["CONTROLLER"]["cmds"]["accepts"]}
+        ctrl_cmds = {c["id"]: c for c in nodedefs_by_id["CONTROLLER"]["cmds"]["accepts"]}
         self.assertIn("TESTCON", ctrl_cmds)
+        self.assertIn("RESTART", ctrl_cmds)
+        self.assertEqual(ctrl_cmds["RESTART"]["name"], "Restart Plugin")
+
+        nodedef_root = ET.parse(PROFILE_DIR / "nodedef" / "nodedef.xml").getroot()
+        ctrl_xml = next(nd for nd in nodedef_root.findall(".//nodeDef") if nd.attrib.get("id") == "CONTROLLER")
+        accepts_ids = {c.attrib.get("id") for c in ctrl_xml.findall("./cmds/accepts/cmd")}
+        self.assertIn("RESTART", accepts_ids)
 
     def test_driver_names_loaded_from_profile_and_dynamic_fallback(self):
         for nd_id, expected_st in (

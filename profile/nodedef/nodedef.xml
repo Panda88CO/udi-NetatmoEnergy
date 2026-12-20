@@ -15,6 +15,7 @@
       <accepts>
         <cmd id="UPDATE" /> 
         <cmd id="TESTCON" />
+        <cmd id="RESTART" />
       </accepts>
     </cmds>
   </nodeDef>

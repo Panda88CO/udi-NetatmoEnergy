@@ -112,7 +112,7 @@ class MockPolyglot:
         self.subscriptions = []
         self._nodes = {}
         self._db_nodes = list(db_nodes or [])
-        self._config = {"uuid": uuid, "profileNum": profile_num}
+        self._config = {"uuid": uuid, "profileNum": profile_num, "shortPoll": 300}
         self.deleted_nodes = []
         self.json_profiles = []
         self.lifecycle_events = []
@@ -121,6 +121,7 @@ class MockPolyglot:
         self.static_profile_updates = 0
         self.ready_called = 0
         self.stopped = False
+        self.restart_calls = 0
 
     def getConfig(self):
         return dict(self._config)
@@ -185,6 +186,9 @@ class MockPolyglot:
 
     def stop(self):
         self.stopped = True
+
+    def restart(self):
+        self.restart_calls += 1
 
 
 def install_mock_udi_interface():

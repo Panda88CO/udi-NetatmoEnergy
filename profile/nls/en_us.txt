@@ -7,6 +7,7 @@ ST-CTL-GV29-NAME = Connection Status
 ST-CTL-GV30-NAME = Webhook Test
 CMD-CTL-UPDATE-NAME = Force Update 
 CMD-CTL-TESTCON-NAME = Test Connection
+CMD-CTL-RESTART-NAME = Restart Plugin
 
 ND-ROOM-NAME = Room
 ND-ROOM-ICON = Thermostat

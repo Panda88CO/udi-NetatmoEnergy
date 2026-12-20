@@ -204,6 +204,7 @@ def _dynamic_profile_payload(temp_unit: str = "C") -> dict:
                     "accepts": [
                         {"id": "UPDATE", "name": "Force Update"},
                         {"id": "TESTCON", "name": "Test Connection"},
+                        {"id": "RESTART", "name": "Restart Plugin"},
                     ],
                 },
                 "links": {"ctl": [], "rsp": []},

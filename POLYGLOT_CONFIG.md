@@ -16,10 +16,11 @@
 Under **Configuration -> Custom Configuration Parameters**, you can adjust:
 
 - `TEMP_UNIT`: Preferred single-UOM temperature display unit in IoX/Admin Console (`C` for Celsius / `uom=4` by default, or `F` for Fahrenheit / `uom=17`). Saving a change updates the dynamic profile immediately.
+- `WATCHDOG_TIMEOUT`: *(Optional)* Seconds without PG3x poll activity before the self-healing watchdog restarts the plugin (`0` = disabled). When omitted, it automatically defaults to `max(3 * shortPoll, 900)` so irregular webhook push timing never causes false restarts.
 - `<Home Name>`: Automatically populated after initial discovery for each Netatmo home with Energy devices (`1` = Enabled by default, `0` = Disabled). If you change a home to `0`, restart the node server to remove its nodes.
 
 ## Polling, Webhooks & Troubleshooting
-- **Controller Drivers**: `GV29` (`Connection Status`), `GV30` (`Webhook Test`), and `GV28` (`Last Update`). Use **Test Connection** in the Admin Console to verify end-to-end portal webhook delivery.
+- **Controller Drivers & Commands**: `GV29` (`Connection Status`), `GV30` (`Webhook Test`), and `GV28` (`Last Update`). Use **Test Connection** (`TESTCON`) in the Admin Console to verify end-to-end portal webhook delivery, and **Restart Plugin** (`RESTART`) from the Admin Console or an IoX Program to trigger a clean plugin restart.
 - **Room & Valve Updates**: Room and Valve nodes each track `GV3` (`Last Update Time`, `uom=151`), which only advances when valid telemetry arrives for that specific node. Driver updates are published only when values change, and incoming webhook events (such as `temperature_variation_event`) update only the affected node(s).
 - `shortPoll` (default: 300s / 5 min): Toggles the controller heartbeat (`DON`/`DOF`) and runs a safety-net status sync (`/homestatus`), while Netatmo webhooks deliver instant real-time updates between polls.
 - `longPoll` (default: 3600s / 60 min): Refreshes OAuth tokens, verifies/re-registers webhooks if disconnected, refreshes home topology (`/homesdata`), and updates room/valve status.
